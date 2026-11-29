@@ -398,3 +398,22 @@ def test_home_step_bar_locks_later_steps():
     at.run()
     assert at.button(key="step-1-cur").proto.type == "primary"
     assert at.button(key="step-2").disabled and at.button(key="step-3").disabled  # 검수 전에는 못 간다
+
+
+def test_letters_pick_range_and_custom_template(fakes):
+    at = run_query(open_work())
+    at.button(key="step-3").click().run()
+    assert any("선택 3건 / 보이는 3건" in c.value for c in at.caption)
+    at.text_input[1].set_value("2-3").run()  # 번호로 고르기
+    assert any("선택 2건 / 보이는 3건" in c.value for c in at.caption)
+    assert any("(2건, 건물별 페이지)" in d.label for d in at.download_button)
+    at.radio[0].set_value("custom").run()  # AI 없이 직접 쓰기
+    assert not at.exception
+    assert any(d.label == "틀 저장(.txt)" for d in at.download_button)
+    at.session_state["letter-tpl-text"] = "{발신기관}\n{지번주소} 건물 {판정안내}."
+    at.run()
+    assert any("1건 미리보기" in m.value for m in at.markdown) and not at.error
+    at.session_state["letter-tpl-text"] = "{주소} 안내"
+    at.run()
+    assert any("허용되지 않은" in e.value for e in at.error)
+    assert not any("1건 미리보기" in m.value for m in at.markdown)

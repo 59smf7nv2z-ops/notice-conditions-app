@@ -99,3 +99,10 @@ def test_targets_csv():
     text = L.targets_csv(df).decode("utf-8-sig")
     assert text.splitlines()[0].startswith("수신자,지번주소")
     assert "1차 후보" in text and "확인필요" in text
+
+
+def test_template_errors_block_only_unusable_templates():
+    assert L.template_errors("{지번주소} 안내드립니다") == []          # 직접 쓴 틀은 검토 문구·판정안내 없이도 쓸 수 있다
+    assert L.validate_template("{지번주소} 안내드립니다")              # AI 틀 검사는 그대로 엄격
+    assert L.template_errors("{주소} 안내")[0].startswith("허용되지 않은")
+    assert L.template_errors("{지번주소 안내")
