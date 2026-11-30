@@ -3,15 +3,36 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 import pandas as pd
 import streamlit as st
 
+from app import template_editor
 from app.state import Ctx
 from core import letters, report, targets
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
 from core.llm import factory
 from core.pipeline import RegionResult
+
+TPL_KEY = "letter-tpl"  # 블록 편집기 글: session_state[f"{TPL_KEY}-{method}-{rev}-text"]
+
+
+def pick_numbers(text: str, n: int) -> set[int]:
+    """'1-30, 45, 50~60' → 0부터 센 번호 집합. 비우면 모두. 범위를 벗어나거나 읽을 수 없으면 ValueError."""
+    if not text.strip():
+        return set(range(n))
+    out: set[int] = set()
+    for part in re.split(r"[,\s]+", re.sub(r"\s*[-~]\s*", "-", text.strip())):
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            raise ValueError(f"'{part}'를 읽지 못했습니다. 예: 1-30, 45")
+        a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+        a, b = min(a, b), max(a, b)
+        if a < 1 or b > n:
+            raise ValueError(f"번호는 1~{n} 사이로 쓰세요('{part}').")
+        out.update(range(a - 1, b))
+    return out
 
 
 def _kept(widget, label: str, key: str, default, options=None, **kw):
@@ -111,12 +132,27 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
         st.button("모두 이메일", on_click=_bulk, args=(choices, pks, "method", targets.EMAIL))
 
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:10]
+    rng = st.text_input(
+        "번호로 고르기", key="letter-range", placeholder="예: 1-30, 45, 50-60 · 표의 번호만 발송으로 표시합니다"
+    )
+    if rng.strip():
+        try:
+            on = pick_numbers(rng, len(pks))
+        except ValueError as e:
+            st.error(str(e))
+        else:  # 번호나 대상이 바뀔 때만 적용한다(그 뒤 표에서 하나씩 고친 것은 남긴다)
+            if st.session_state.get("letter-range-done") != (rng, sig):
+                st.session_state["letter-range-done"] = (rng, sig)
+                for i, pk in enumerate(pks):
+                    choices.setdefault(pk, {"include": True, "method": targets.SMS})["include"] = i in on
+                st.session_state["letter_rev"] = st.session_state.get("letter_rev", 0) + 1
     key = f"targets-{sig}-{st.session_state.get('letter_rev', 0)}"
     # 편집 중에는 표의 원본을 바꾸지 않는다(바꾸면 표가 처음 위치로 돌아간다)
     if key not in st.session_state or st.session_state.get("letter_base", (None,))[0] != key:
         picked = [choices.get(pk, {"include": True, "method": targets.SMS}) for pk in pks]
         base = pd.DataFrame(
             {
+                "번호": range(1, len(pks) + 1),
                 "발송": [c["include"] for c in picked],
                 "방법": [targets.METHOD_LABEL[c["method"]] for c in picked],
                 "지번주소": rows["platPlc"],
@@ -131,8 +167,9 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
         st.session_state["letter_base"][1],
         hide_index=True,
         use_container_width=True,
-        disabled=["지번주소", "상태", "주용도", "지상층수", "연면적(㎡)"],
+        disabled=["번호", "지번주소", "상태", "주용도", "지상층수", "연면적(㎡)"],
         column_config={
+            "번호": st.column_config.NumberColumn(width="small"),
             "발송": st.column_config.CheckboxColumn("발송"),
             "방법": st.column_config.SelectboxColumn("방법", options=list(targets.METHOD_LABEL.values()), required=True),
         },
@@ -190,7 +227,30 @@ def _insert(method: str) -> None:
     _set_template(method, f"{cur} {{{item}}}", "직접 수정")
 
 
-def _editor(ctx: Ctx, method: str) -> str | None:
+def _switch_editor(method: str) -> None:
+    """글 상자 ↔ 블록 편집기를 바꿀 때, 떠나는 쪽의 지금 글로 두 편집기를 새로 그린다."""
+    cur = st.session_state["letter_templates"][method]
+    leaving_blocks = not st.session_state[f"blocks-{method}"]
+    key = f"{TPL_KEY}-{method}-{cur['rev']}-text" if leaving_blocks else f"edit-{method}-{cur['rev']}"
+    text = st.session_state.get(key, cur["text"])
+    _set_template(method, text, "직접 수정" if text != cur["text"] else cur["source"])
+
+
+def _blocks(ctx: Ctx, method: str, cur: dict, sample: dict) -> str:
+    """블록(주소·접수기간 …)을 눌러 커서 자리에 넣는 편집기. 블록에 올리면 첫 건물의 예시 값이 보인다."""
+    values = letters.notice_values(ctx.notice) | letters.building_values(sample) | {
+        letters.STATUS_PLACEHOLDER: letters.STATUS_PHRASE.get(sample.get("status"), letters.STATUS_PHRASE[CANDIDATE])
+    }
+    groups = [("건물", letters.BUILDING_PLACEHOLDERS), ("공고", letters.NOTICE_PLACEHOLDERS),
+              ("판정", (letters.STATUS_PLACEHOLDER,))]
+    key = f"{TPL_KEY}-{method}-{cur['rev']}"
+    st.session_state.setdefault(f"{key}-text", cur["text"])
+    return template_editor.editor(
+        key, [{"name": name, "items": [{"k": k, "s": values[k]} for k in keys]} for name, keys in groups]
+    )
+
+
+def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
     """틀 고르기 → (선택) AI 생성 → 직접 수정. 쓸 수 있으면 틀을, 문제가 있으면 None."""
     tones = letters.SMS_TONES if method == targets.SMS else letters.EMAIL_TONES
     store: dict = st.session_state.setdefault("letter_templates", {})
@@ -217,20 +277,28 @@ def _editor(ctx: Ctx, method: str) -> str | None:
 
     cur = store[method]
     st.caption(f"현재 문구: {cur['source']}")
-    key = f"edit-{method}-{cur['rev']}"
-    if key not in st.session_state:
-        st.session_state[key] = cur["text"]
-    text = st.text_area(
-        "문구 직접 수정 (고친 뒤 Ctrl+Enter 또는 바깥 클릭)", key=key, height=120 if method == targets.SMS else 360
+    blocks = st.toggle(
+        "블록 편집기로 쓰기", key=f"blocks-{method}", on_change=_switch_editor, args=(method,),
+        help="주소·접수기간 같은 블록을 눌러 커서 자리에 넣습니다. 끌어다 놓아도 됩니다.",
     )
+    if blocks:
+        text = _blocks(ctx, method, cur, sample)
+    else:
+        key = f"edit-{method}-{cur['rev']}"
+        if key not in st.session_state:
+            st.session_state[key] = cur["text"]
+        text = st.text_area(
+            "문구 직접 수정 (고친 뒤 Ctrl+Enter 또는 바깥 클릭)", key=key, height=120 if method == targets.SMS else 360
+        )
     if text != cur["text"]:
         cur.update(text=text, source="직접 수정")
-    a, b = st.columns([3, 1], vertical_alignment="bottom")
-    a.selectbox(
-        "건물마다 바뀌는 항목", [*letters.BUILDING_PLACEHOLDERS, *letters.NOTICE_PLACEHOLDERS, letters.STATUS_PLACEHOLDER],
-        key=f"insert-{method}", help="{ } 로 감싼 항목은 건물·공고 값으로 바뀝니다.",
-    )
-    b.button("끝에 넣기", key=f"insert-run-{method}", on_click=_insert, args=(method,))
+    if not blocks:
+        a, b = st.columns([3, 1], vertical_alignment="bottom")
+        a.selectbox(
+            "건물마다 바뀌는 항목", [*letters.BUILDING_PLACEHOLDERS, *letters.NOTICE_PLACEHOLDERS, letters.STATUS_PLACEHOLDER],
+            key=f"insert-{method}", help="{ } 로 감싼 항목은 건물·공고 값으로 바뀝니다.",
+        )
+        b.button("끝에 넣기", key=f"insert-run-{method}", on_click=_insert, args=(method,))
     with st.expander("내 틀 저장·불러오기"):
         st.download_button(
             "지금 문구를 파일로 저장", cur["text"].encode("utf-8-sig"),
@@ -348,7 +416,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             continue
         with st.container(border=True):
             st.markdown(f"**{label} 안내문**")
-            template = _editor(ctx, method)
+            template = _editor(ctx, method, group.iloc[0].to_dict())
             if template is None:
                 st.caption("위 문제를 고치면 미리보기와 내려받기가 열립니다.")
                 continue

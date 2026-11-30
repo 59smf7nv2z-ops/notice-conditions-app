@@ -60,3 +60,28 @@ def test_use_filter_not_unioned():
 def test_empty_raises():
     with pytest.raises(ValueError):
         merge([])
+
+
+def test_only_same_program_is_merged():
+    gu = src("https://www.bojo.go.kr/gu", min_years=30, max_floors=3, floors_bound="LE")
+    gu.program_id = gu.url
+    city = src("https://www.bojo.go.kr/city", sigungu_codes=["30110", "30140", "30170", "30200", "30230"], local_gov="대전광역시",
+               max_area=200.0, area_bound="LT")
+    city.program_id = city.url
+    other = src("https://www.bojo.go.kr/other", max_area=500.0, area_bound="LE")  # 같은 구, 다른 포털 사업
+    other.program_id = other.url
+    nowhere = src("https://news.example.com/x", source_type="NEWS", sigungu_codes=[], local_gov=None, max_area=100.0)
+    notice = src("https://www.djjunggu.go.kr/1", apply_start=date(2026, 3, 2), apply_end=date(2026, 3, 31))
+    m = merge([gu, city, other, nowhere, notice])
+    assert [s.url for s in m.sources] == [gu.url, notice.url]  # 같은 구 + 같은 포털 사업 + 구청 공고
+    assert m.notice.max_area is None and m.notice.max_floors == 3  # 다른 사업의 면적이 섞이지 않는다
+    assert "적용 지역(대전광역시)이 달라" in m.reasons[city.url]
+    assert "다른 보조사업" in m.reasons[other.url] and "지역을 알 수 없어" in m.reasons[nowhere.url]
+    assert sum("합치지 않았습니다" in i for i in m.issues) == 3
+
+
+def test_anchor_is_first_source_with_region():
+    unknown = src("https://news.example.com/a", source_type="NEWS", sigungu_codes=[], local_gov=None, min_years=40)
+    gov = src("https://gov.go.kr/b", min_years=30)
+    m = merge([unknown, gov])
+    assert [s.url for s in m.sources] == [gov.url] and m.notice.min_years == 30

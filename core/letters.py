@@ -192,11 +192,20 @@ def check_edited(body: str) -> tuple[list[str], list[str]]:
     return errors, [n.replace("(자리표시자를 쓰세요)", "(모든 건물에 같은 값이 들어갑니다)") for n in notes]
 
 
-def validate_template(text: str) -> list[str]:
+def template_errors(text: str) -> list[str]:
+    """이대로는 안내문을 만들 수 없는 문제(모르는 블록, 중괄호 짝). 직접 쓴 틀은 이것만 막는다."""
     problems = []
     unknown = sorted({p for p in _PLACEHOLDER_RE.findall(text) if p not in ALLOWED})
     if unknown:
         problems.append(f"허용되지 않은 자리표시자: {', '.join('{' + u + '}' for u in unknown)}")
+    if text.count("{") != text.count("}"):
+        problems.append("중괄호 짝이 맞지 않습니다")
+    return problems
+
+
+def validate_template(text: str) -> list[str]:
+    """AI가 만든 틀 검사: template_errors + 직접 쓴 수치·확정 표현·{판정안내}·마지막 줄 검토 문구."""
+    problems = template_errors(text)
     body = _PLACEHOLDER_RE.sub("", text)
     nums = sorted({m.group(0) for m in _NUMBER_UNIT_RE.finditer(body)})
     if nums:
@@ -209,8 +218,6 @@ def validate_template(text: str) -> list[str]:
     last = [line for line in text.strip().splitlines() if line.strip()][-1:] or [""]
     if "발송 전 담당자 검토" not in last[0]:
         problems.append("마지막 줄에 '발송 전 담당자 검토' 문구가 필요합니다")
-    if text.count("{") != text.count("}"):
-        problems.append("중괄호 짝이 맞지 않습니다")
     return problems
 
 

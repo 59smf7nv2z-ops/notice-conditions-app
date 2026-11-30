@@ -264,7 +264,7 @@ def _region_panel() -> None:
     with c1, st.container(border=True):
         ordinance_card(o)
     with c2, st.container(border=True):
-        st.markdown("**공고 검색(네이버)**")
+        st.markdown("**공고 검색(네이버·보조금통합포털)**")
         tab_hunt.summary(res, date.today(), reg.label)
         draft_card(reg.sigungu_cd)
     review_editor(reg.sigungu_cd)

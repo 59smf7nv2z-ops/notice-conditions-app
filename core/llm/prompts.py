@@ -54,6 +54,15 @@ ANALYZE_TASK = (
     "[작업] 위 공고를 먼저 분류하고(business_type, business_evidence, has_repair_section), "
     "APPLY_INSPECTION이면 추출 작업 규칙에 따라 지원 조건을 뽑아라. 그 밖의 유형이면 조건 항목은 모두 비운다."
 )
+# 보조금통합포털 지방보조사업 정보: 공고문이 아니라 신청 절차가 거의 없고, 직권 점검처럼 적힌 사업도 대상 건축물 조건은 쓸모가 있다
+BOJO_TASK = (
+    "[작업] 위 글은 공고문이 아니라 자치단체가 보조금통합포털에 등록한 지방보조사업 정보다. "
+    "먼저 분류하고(business_type, business_evidence, has_repair_section), APPLY_INSPECTION이나 EX_OFFICIO_INSPECTION이면 "
+    "추출 작업 규칙에 따라 점검 대상 건축물 조건(경과연수·층수·연면적·용도·구조 등)을 사업목적·주요사업내용·지원조건·지원대상에서 뽑아라. "
+    "'사업기간'은 접수기간이 아니다. 접수기간·신청방법·접수처는 적혀 있을 때만 채운다. "
+    "local_gov는 '자치단체' 칸의 이름, program_name은 사업명, year는 사업연도, source_type은 OFFICIAL_NOTICE. "
+    "그 밖의 유형이면 조건 항목은 모두 비운다."
+)
 
 TONE_INSTRUCTIONS = {
     "elder": "어르신도 쉽게 읽도록 짧은 문장, 쉬운 말, 존댓말. 어려운 행정 용어는 풀어 쓴다.",
