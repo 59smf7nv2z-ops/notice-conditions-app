@@ -29,3 +29,6 @@ tests/fixtures/cheongun_title.json
 
 # graphify 지식 그래프 결과물(로컬 분석용)
 graphify-out/
+
+# 건물 캐시 DB(앱 실행 중 생김, 실주소가 쌓임)
+data/building_cache.db
