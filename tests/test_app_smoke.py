@@ -107,9 +107,16 @@ def wheels(monkeypatch):
     return fake
 
 
+def new_app() -> AppTest:
+    """로그인한 상태의 앱."""
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["officer_session"] = {"officer_id": "test", "jurisdiction_name": "서울특별시 종로구", "lawd_cd": "11110"}
+    return at
+
+
 def open_work(sgg: str = "11110", dongs: list[str] | None = None, all_dongs: bool = False) -> AppTest:
     """처음 화면을 건너뛰고 작업 화면을 연다(지역: 종로구 청운동)."""
-    at = AppTest.from_file(APP, default_timeout=60)
+    at = new_app()
     at.run()
     at.session_state["region"] = {"sgg": sgg, "all": all_dongs, "dongs": dongs if dongs is not None else ["10100"], "v": 1}
     at.session_state["stage"] = "work"
@@ -129,7 +136,7 @@ def metric(at: AppTest, label: str) -> str:
 
 
 def open_home(mode: str | None = "region") -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=60)
+    at = new_app()
     at.run()
     if mode:
         at.button(key=f"home-pick-{mode}").click().run()
@@ -226,14 +233,57 @@ def test_letters_and_map_sections_use_session_result(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()  # ③ 안내문은 위 단계 표시줄에서
     assert not at.exception and not at.segmented_control
-    assert any("1건 미리보기" in m.value for m in at.markdown)
-    assert any("안내문 docx" in d.label for d in at.download_button)
+    assert any("1건 미리보기" in c.value for c in at.caption)
+    assert any("문자용 CSV" in d.label for d in at.download_button)
+    assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
     assert at.segmented_control[0].value == "region"
     at.segmented_control[0].set_value("map").run()
     assert not at.exception
     assert any("지도 좌표 가져오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
     assert fakes == ["10100"]
+
+
+def csvs(at):
+    return [d for d in at.download_button if "용 CSV" in d.label]
+
+
+def test_letters_send_method_and_confirm(fakes):
+    at = run_query(open_work())
+    at.button(key="step-3").click().run()
+    next(b for b in at.button if b.label == "모두 이메일").click().run()
+    assert [d.label for d in csvs(at)] == ["이메일용 CSV (2건)"]
+    next(c for c in at.checkbox if c.label.startswith("대상과 문구")).check().run()
+    assert not csvs(at)[0].disabled
+    at.multiselect(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
+    # 앞에서 고른 방법은 유지, 새로 들어온 건물은 문자. 대상이 바뀌면 다시 확인받는다
+    assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    assert all(d.disabled for d in csvs(at))
+    at.button(key="step-2").click().run()
+    at.button(key="step-3").click().run()
+    assert at.multiselect(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
+    assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    next(b for b in at.button if b.label == "모두 해제").click().run()
+    assert not csvs(at) and not at.exception
+    at.multiselect(key="lf-fields").set_value(["연면적(㎡)"]).run()
+    at.number_input(key="lf-hi-연면적(㎡)").set_value(1.0).run()
+    assert any("조건에 맞는 건물이 없습니다" in i.value for i in at.info) and not at.exception
+    assert fakes == ["10100"]
+
+
+def test_letters_edit_template(fakes):
+    at = run_query(open_work())
+    at.button(key="step-3").click().run()
+    box = lambda: next(t for t in at.text_area if t.key.startswith("edit-SMS"))
+    box().input("직접 쓴 안내 {지번주소} {판정안내}").run()
+    assert any(t.value.startswith("직접 쓴 안내 가상시") for t in at.text) and at.download_button and not at.exception
+    at.button(key="step-2").click().run()
+    at.button(key="step-3").click().run()
+    assert box().value == "직접 쓴 안내 {지번주소} {판정안내}"  # 다른 화면에 다녀와도 남는다
+    box().input("{없는항목}").run()
+    assert at.error and not any("용 CSV" in d.label for d in at.download_button)
+    at.selectbox(key="tone-SMS").set_value("sms_short").run()
+    assert "{문의처}" in box().value and not at.error and not at.exception
 
 
 def test_work_sections_have_no_notice_tab(fakes):
@@ -394,7 +444,7 @@ def test_heading_shows_gu_and_dong(fakes):
 
 
 def test_home_step_bar_locks_later_steps():
-    at = AppTest.from_file(APP, default_timeout=60)
+    at = new_app()
     at.run()
     assert at.button(key="step-1-cur").proto.type == "primary"
     assert at.button(key="step-2").disabled and at.button(key="step-3").disabled  # 검수 전에는 못 간다
