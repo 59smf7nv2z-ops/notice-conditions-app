@@ -48,6 +48,7 @@ def fakes(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     from core import notice_hunter
     monkeypatch.setattr(notice_hunter, "search_candidates", lambda *a, **k: ([], 0))  # 네이버 검색 호출 없음
+    monkeypatch.setattr(notice_hunter, "bojo_candidates", lambda *a, **k: [])  # 보조금 포털 호출 없음
     return calls
 
 
@@ -417,3 +418,25 @@ def test_letters_pick_range_and_custom_template(fakes):
     at.run()
     assert any("허용되지 않은" in e.value for e in at.error)
     assert not any("1건 미리보기" in m.value for m in at.markdown)
+
+
+def test_hunt_results_are_a_checkable_list(fakes, wheels, monkeypatch):
+    """검색 결과는 표가 아니라 목록: 제목 링크·구분·출처, 관련도 숫자 없음. 체크하면 추출 버튼이 나온다."""
+    from core import notice_hunter as nh
+
+    cands = [nh.Candidate("소규모 노후건축물 안전점검 [2026]", f"{nh.BOJO}/bojo.do?x=1", "www.bojo.go.kr", "2026-06-10", "bojo",
+                          snippet="사용승인 30년 이상 연면적 660m2 이하", score=6, year=2026, body="x"),
+             nh.Candidate("종로구 노후 건축물 안전점검 신청 안내", "https://www.jongno.go.kr/n/1", "www.jongno.go.kr", "", "web",
+                          score=9, year=2026)]
+    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("search", candidates=cands, message="검색 후보 2건."))
+    at = open_home()
+    at.text_input(key="home-q").input("종로구").run()
+    wheels.hit(at, "종로구")
+    at.button(key="home-search").click().run()
+    assert not at.exception and not at.dataframe
+    text = " ".join(m.value for m in at.markdown)
+    assert "소규모 노후건축물 안전점검 \\[2026\\]" in text and ":violet-badge[보조사업]" in text and "관련도" not in text
+    box = next(c for c in at.checkbox if "종로구 노후 건축물" in c.label)
+    assert box.value is False and not any("조건 뽑아 합치기" in b.label for b in at.button)
+    box.check().run()
+    assert any(b.label.startswith("고른 글 1건에서 조건 뽑아 합치기") for b in at.button)

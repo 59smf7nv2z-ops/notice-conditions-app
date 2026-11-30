@@ -12,6 +12,12 @@ from core.llm.mock import MockProvider
 TODAY = date(2026, 11, 15)
 
 
+@pytest.fixture(autouse=True)
+def no_bojo(monkeypatch):
+    """보조금 포털 검색은 tests/test_bojo.py에서 따로 본다."""
+    monkeypatch.setattr(nh, "bojo_candidates", lambda *a, **k: [])
+
+
 @pytest.fixture
 def naver_env(monkeypatch):
     monkeypatch.setattr(nh, "load_dotenv", lambda *a, **k: None)

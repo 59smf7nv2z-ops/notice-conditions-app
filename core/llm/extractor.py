@@ -203,13 +203,16 @@ def extract(parts: list[Part], provider: LLMProvider, notice_id: str | None = No
     return res
 
 
-def analyze(parts: list[Part], provider: LLMProvider, notice_id: str | None = None, log: bool = True) -> tuple[ClassifyResult, ExtractResult | None]:
-    """분류 + 추출 한 번에. 안전점검 신청형이 아니면 ExtractResult는 None."""
-    out, usage = provider.generate_json(prompts.SYSTEM, parts + [Part.of_text(prompts.ANALYZE_TASK)], AnalyzeOut)
+def analyze(
+    parts: list[Part], provider: LLMProvider, notice_id: str | None = None, log: bool = True,
+    task: str = prompts.ANALYZE_TASK, accept: tuple[BusinessType, ...] = (BusinessType.APPLY_INSPECTION,),
+) -> tuple[ClassifyResult, ExtractResult | None]:
+    """분류 + 추출 한 번에. 사업유형이 accept에 없으면 ExtractResult는 None. 뽑은 조건은 판정할 수 있게 신청형으로 둔다."""
+    out, usage = provider.generate_json(prompts.SYSTEM, parts + [Part.of_text(task)], AnalyzeOut)
     if log and provider.name != "mock":
         usage_log.record(usage, "analyze", doc_hash(parts))
     c = ClassifyResult(BusinessType(out.business_type), out.business_evidence, out.confidence, out.has_repair_section, usage)
-    if not c.is_apply_inspection:
+    if c.business_type not in accept:
         return c, None
     res = to_notice(out, notice_id)
     res.usage = usage

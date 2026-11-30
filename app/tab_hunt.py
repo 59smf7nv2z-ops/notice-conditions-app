@@ -1,4 +1,4 @@
-"""공고 찾기: '검색'을 누르면 네이버 검색 → 올해 공고로 보이는 글 여러 건을 분류·추출해 한 조건으로 합친다.
+"""공고 찾기: '검색'을 누르면 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 여러 건을 분류·추출해 한 조건으로 합친다.
 
 - search: '검색' 버튼을 눌렀을 때만 찾는다(검색 3회 + 글마다 LLM 1회, 최대 3건). 지역을 고르기만 해서는 호출하지 않는다.
   합친 조건은 초안(미검수)으로 열고, 사이드바 '공고'에서 고른 상태로, 공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
-import pandas as pd
 import streamlit as st
 
 from app import sidebar
@@ -19,7 +19,8 @@ from core.llm import factory
 from core.llm.base import LLMError, usage_summary
 from core.notice_merge import SOURCE_LABEL
 
-KIND = {"news": "뉴스", "web": "웹문서"}
+KIND = {"news": ":gray-badge[뉴스]", "web": ":blue-badge[웹문서]", "bojo": ":violet-badge[보조사업]"}
+SHOW_FIRST = 8  # 목록 앞에서 바로 보이는 글 수(나머지는 접어 둔다)
 MAX_PICK = 6  # 한 번에 추출할 수 있는 글 수(글마다 LLM 1회)
 
 
@@ -55,7 +56,7 @@ def _set_draft(sgg: str, a: nh.AutoExtract, provider_name: str) -> str:
 
 
 def search(sgg: str, label: str, eval_date: date, has_ordinance: bool) -> nh.HuntResult:
-    """'검색' 버튼: 네이버 검색 → 올해 공고로 보이는 글 최대 3건을 추출해 합친다. 합치면 초안을 열고 다시 그린다."""
+    """'검색' 버튼: 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 최대 3건을 추출해 합친다. 합치면 초안을 열고 다시 그린다."""
     hunts = _hunts()
     stt = factory.status("extract")
     provider = None if stt.is_mock else factory.get_provider("extract")  # 샘플 모드에선 검색만(샘플 조건이 실제처럼 보이지 않게)
@@ -112,9 +113,28 @@ def _status_lines(a: nh.AutoExtract) -> None:
         if r.status == "used" and r.candidate.url in tags:
             st.markdown(f"✓ [출처 {tags[r.candidate.url]}] [{r.candidate.title}]({r.candidate.url})")
         elif r.status == "used":
-            st.markdown(f"– [{r.candidate.title}]({r.candidate.url}) · 회차가 달라 합치지 않음")
+            why = a.merged.reasons.get(r.candidate.url, "합치지 않았습니다") if a.merged else "합치지 않았습니다"
+            st.markdown(f"– [{r.candidate.title}]({r.candidate.url}) · {why}")
         else:
             st.markdown(f"✗ [{r.candidate.title}]({r.candidate.url}) · {r.reason}")
+
+
+def _md(text: str) -> str:
+    """검색 결과 글자를 마크다운에 그대로 보이게(링크·강조·수식 기호가 해석되지 않도록)."""
+    return re.sub(r"([\\`*_\[\]<>#|~$])", r"\\\1", text)
+
+
+def _cand_row(c: nh.Candidate, value: bool, key: str) -> bool:
+    """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True."""
+    with st.container(border=True):
+        left, right = st.columns([1, 24])
+        on = left.checkbox(f"고르기: {c.title}", value=value, key=key, label_visibility="collapsed")
+        when = c.date or (f"{c.year}년" if c.year else "날짜 모름")
+        url = c.url.replace("(", "%28").replace(")", "%29")  # 괄호가 마크다운 링크를 끊지 않게
+        right.markdown(f"**[{_md(c.title)}]({url})**  \n{KIND[c.kind]} {_md(c.source)} · {when}")
+        if c.snippet:
+            right.caption(_md(c.snippet))
+    return on
 
 
 def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: str) -> None:
@@ -125,7 +145,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
         search(sgg, label, eval_date, has_ordinance)
     res: nh.HuntResult | None = hunts.get(sgg)
     if res is None:
-        c2.caption("'공고 검색'을 누르면 네이버에서 이 지역 공고를 찾아 조건을 추출합니다.")
+        c2.caption("'공고 검색'을 누르면 네이버와 보조금통합포털(지방보조사업)에서 이 지역 공고를 찾아 조건을 추출합니다.")
         return
     c2.caption(res.message + (f" (검색 호출 {res.calls}회)" if res.calls else ""))
     if res.stage == "reviewed":
@@ -146,22 +166,14 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
                     st.markdown(f"- [{label_}]({url})")
 
     checked = {r.candidate.url for r in a.used} if a else set()
-    table = pd.DataFrame([
-        {"선택": c.url in checked, "관련도": c.score, "연도": c.year or "", "구분": KIND[c.kind], "제목": c.title,
-         "출처": c.source, "주소": c.url}
-        for c in res.candidates
-    ])
-    edited = st.data_editor(
-        table, hide_index=True, use_container_width=True, key=f"{prefix}-cands-{sgg}-{len(checked)}-{hash(frozenset(checked))}",
-        disabled=["관련도", "연도", "구분", "제목", "출처", "주소"],
-        column_config={
-            "선택": st.column_config.CheckboxColumn(width="small", help="여러 개 고르면 각각 추출해 한 조건으로 합칩니다"),
-            "주소": st.column_config.LinkColumn("인터넷 주소", display_text="열기"),
-            "관련도": st.column_config.NumberColumn(width="small"),
-        },
-    )
-    picked = [res.candidates[i] for i in edited.index[edited["선택"]].tolist()]
-    st.caption("관련도: 올해 글·구청 사이트·신청 안내일수록 높음. 여러 글을 고르면 최신 회차 글끼리 합치고, 공고 → 보도자료 → 뉴스 순으로 값을 씁니다.")
+    st.caption("올해 글, 구청 사이트, 신청 안내일수록 위에 놓았습니다. 체크한 글을 각각 추출해 같은 사업끼리 한 조건으로 합칩니다.")
+    sig = hash(frozenset(checked)) & 0xFFFFFFFF  # 추출 뒤에는 쓴 글에 체크가 새로 놓이게
+    cands = res.candidates
+    picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}")]
+    if len(cands) > SHOW_FIRST:
+        with st.expander(f"나머지 {len(cands) - SHOW_FIRST}건"):
+            picked += [c for i, c in enumerate(cands[SHOW_FIRST:], SHOW_FIRST)
+                       if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}")]
     if not picked:
         return
     if len(picked) > MAX_PICK:

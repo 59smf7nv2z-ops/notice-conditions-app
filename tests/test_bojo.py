@@ -1,0 +1,142 @@
+"""보조금통합포털 지방보조사업 검색(포털 응답 모킹). 외부 호출 없음."""
+
+import json
+from datetime import date
+from urllib.parse import parse_qs
+
+import pytest
+import requests
+import responses
+
+from core import notice_hunter as nh
+from core.llm.mock import MockProvider
+
+TODAY = date(2026, 11, 30)
+LIST = f"{nh.BOJO}/loadBsnsDetailLab.do"
+DETAIL = f"{nh.BOJO}/ca/retrieveLabDtlbzDetailAjax.do"
+
+
+def item(year, sido, code, bid, title):
+    args = f"'{year}','{sido}','{code}','{bid}', this"
+    return (f'<li><span class="tag biz purple">지방</span><div class="tit"><a onclick="f_labDtlbzPopup({args});">{title}</a></div>'
+            f'<button onclick="f_labDtlbzPopup({args});">사업정보</button></li>')
+
+
+DETAILS = {
+    "A1": {"labSfrndNm": "종로구", "manageBsnsNm": "소규모 노후 건축물 안전점검", "sportCndCn": "사용승인 30년 이상 연면적 660m2 이하",
+           "sportCn": "관내 소규모 노후 건축물 소유자", "bsnsCn": "직권 안전점검<br>428개동"},
+    "B1": {"labSfrndNm": "마포구", "manageBsnsNm": "2026년 소규모 노후건축물 안전점검", "sportCndCn": "", "sportCn": "", "bsnsCn": ""},
+    "C1": {"labSfrndNm": "종로구", "manageBsnsNm": "건축사 민원상담", "sportCndCn": "", "sportCn": "", "bsnsCn": ""},
+}
+
+
+def detail(request):
+    q = {k: v[0] for k, v in parse_qs(request.body).items()}
+    d = DETAILS[q["manageBsnsId"]] | {"bsnsyear": q["bsnsyear"], "wdrLcgvCode": q["wdrLcgvCode"], "wdrLcgvNm": "서울특별시",
+                                      "labSfrndCode": q["labSfrndCode"], "manageBsnsId": q["manageBsnsId"],
+                                      "bsnsBeginDe": "2026.01.01.", "bsnsEndDe": "2030.12.31.", "bsnsPurpsCn": "",
+                                      "totBsnsAmount": "0", "frstRegistDt": "2026.06.10."}
+    return 200, {}, json.dumps({"data": d})
+
+
+@pytest.fixture
+def portal():
+    nh._bojo_names.clear()
+    with responses.RequestsMock() as rs:
+        rs.post(LIST, body=item(2026, "6110000", "3000000", "A1", "소규모 노후 건축물 안전점검")
+                + item(2026, "6110000", "3130000", "B1", "2026년 소규모 노후건축물 안전점검")
+                + item(2026, "6110000", "3000000", "C1", "건축사 민원상담"))
+        rs.add_callback(responses.POST, DETAIL, callback=detail)
+        yield rs
+
+
+def test_keeps_only_this_district_and_relevant(portal):
+    cands = nh.bojo_candidates("11110", TODAY)  # 서울특별시 종로구
+    assert [c.title for c in cands] == ["소규모 노후 건축물 안전점검"]  # 마포구 사업, 점검 아닌 사업은 뺀다
+    c = cands[0]
+    assert c.kind == "bojo" and c.year == 2026 and c.date == "2026-06-10" and c.score >= nh.AUTO_MIN_SCORE
+    assert "manageBsnsId=A1" in c.url and c.url.startswith(f"{nh.BOJO}/bojo.do?popShareUrl=")
+    assert "지원조건: 사용승인 30년 이상 연면적 660m2 이하" in c.body and "자치단체: 서울특별시 종로구" in c.body
+    assert "<br>" not in c.body and "공고문이 아님" in c.body
+    sent = parse_qs(portal.calls[0].request.body)
+    assert sent["selSido"] == ["6110000"] and sent["selectYear"] == ["2026"]
+
+
+def test_known_other_district_skips_detail_call(portal):
+    nh.bojo_candidates("11110", TODAY)
+    n = len(portal.calls)
+    nh.bojo_candidates("11110", TODAY)
+    assert len(portal.calls) - n == n - 1  # 두 번째는 마포구(3130000) 상세를 다시 열지 않는다
+
+
+def test_extract_uses_body_without_fetching(portal):
+    c = nh.bojo_candidates("11110", TODAY)[0]
+    n = len(portal.calls)
+    r = nh.process_source(c, MockProvider())
+    assert r.page.text == c.body and len(portal.calls) == n  # 주소를 열지 않는다
+
+
+def test_unknown_sido_makes_no_call():
+    assert nh.bojo_candidates("없는 지역", TODAY) == []
+
+
+def test_hunt_survives_portal_outage(monkeypatch):
+    monkeypatch.setattr(nh, "load_notices", lambda: [])
+    monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: ([], 0))
+
+    def down(*a, **k):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(nh, "bojo_candidates", down)
+    r = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    assert r.stage == "none" and "보조금통합포털 검색에 실패" in r.message and "조례 기준" in r.message
+
+
+def test_hunt_lists_portal_candidates_without_naver_keys(monkeypatch):
+    monkeypatch.setattr(nh, "load_notices", lambda: [])
+    monkeypatch.setattr(nh, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.delenv("NAVER_CLIENT_ID", raising=False)
+    c = nh.Candidate("소규모 노후 건축물 안전점검", f"{nh.BOJO}/bojo.do?x", "www.bojo.go.kr", "", "bojo", score=5, year=2026, body="x")
+    monkeypatch.setattr(nh, "bojo_candidates", lambda *a, **k: [c])
+    r = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    assert r.stage == "search" and r.candidates == [c] and "네이버 검색을 쓸 수 없습니다" in r.message
+
+
+class Provider:
+    """보조사업 작업 지시를 받았는지 기록하고, 직권 점검으로 분류한 결과를 돌려준다."""
+
+    name, model = "fake", "fake"
+
+    def __init__(self):
+        self.tasks = []
+
+    def generate_json(self, system, parts, schema):
+        from core.llm.base import Usage
+        from core.llm.mock import sample_extract
+
+        self.tasks.append(parts[-1].text)
+        data = sample_extract().model_dump() | {"year": {"value": "2025", "evidence": None}, "notice_date": {"value": "2025-08-27", "evidence": None},
+                                                 "local_gov": {"value": "서울특별시", "evidence": "서울특별시"}}
+        return schema(business_type="EX_OFFICIO_INSPECTION", business_evidence=None, has_repair_section=False, **data), Usage("fake", "fake")
+
+
+def test_portal_record_extracts_even_if_ex_officio(portal):
+    from core.conditions import BusinessType
+    from core.llm import prompts
+
+    c = nh.bojo_candidates("11110", TODAY)[0]
+    p = Provider()
+    r = nh.process_source(c, p, "11110")
+    assert p.tasks == [prompts.BOJO_TASK] and r.status == "used"
+    n, issues = r.extract.notice, r.extract.issues
+    assert n.business_type == BusinessType.APPLY_INSPECTION  # 판정할 수 있게 신청형으로 둔다
+    assert n.year == "2026" and n.notice_date is None  # AI가 읽은 연도·공고일이 아니라 사업연도
+    assert "11110" in n.sigungu_codes and len(n.sigungu_codes) == 25  # 시 본청 사업은 시 전체(구 사업과는 합치지 않는다)
+    assert "공고문 아님" in issues[0] and "직권 점검" in issues[1]
+
+
+def test_web_candidate_still_needs_apply_type():
+    c = nh.Candidate("안전점검 결과", "https://x.example.go.kr/1", "x.example.go.kr", "", "web",
+                     body="소규모 노후건축물 안전점검 " * 20)
+    r = nh.process_source(c, Provider())
+    assert r.status == "other_type" and r.extract is None
