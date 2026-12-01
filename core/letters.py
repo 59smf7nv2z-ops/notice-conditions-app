@@ -214,7 +214,7 @@ def validate_template(text: str) -> list[str]:
     if bad:
         problems.append(f"확정 표현 금지: {', '.join(bad)}")
     if "{" + STATUS_PLACEHOLDER + "}" not in text:
-        problems.append("{판정안내} 자리표시자가 없습니다(1차 후보·확인필요 표현을 코드가 넣습니다)")
+        problems.append("{판정안내} 자리표시자가 없습니다(후보·확인필요 표현을 코드가 넣습니다)")
     last = [line for line in text.strip().splitlines() if line.strip()][-1:] or [""]
     if "발송 전 담당자 검토" not in last[0]:
         problems.append("마지막 줄에 '발송 전 담당자 검토' 문구가 필요합니다")
@@ -286,7 +286,7 @@ def fill(template: str, row: dict, notice: NoticeConditions | None, today: date 
     """today를 주면 접수가 마감된 공고일 때 맨 위에 마감 사실을 적는다(closed_line)."""
     status = row.get("status")
     if status not in STATUS_PHRASE:
-        raise LetterBlockedError("안내문은 1차 후보·확인필요 건물만 만듭니다.")
+        raise LetterBlockedError("안내문은 후보·확인필요 건물만 만듭니다.")
     values = notice_values(notice) | building_values(row) | {STATUS_PLACEHOLDER: STATUS_PHRASE[status]}
     text = _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), template)
     closed = closed_line(notice, today) if today else None
@@ -335,7 +335,7 @@ def letters_docx(rows: pd.DataFrame, template: str, notice: NoticeConditions | N
 
 
 def targets_csv(rows: pd.DataFrame) -> bytes:
-    from core.evaluator import STATUS_LABEL
+    from core.evaluator import label_of
 
     out = pd.DataFrame(
         [
@@ -343,7 +343,7 @@ def targets_csv(rows: pd.DataFrame) -> bytes:
                 "수신자": recipient(r),
                 "지번주소": _s(r.get("platPlc")),
                 "도로명주소": _s(r.get("newPlatPlc")),
-                "상태": STATUS_LABEL.get(r.get("status"), r.get("status")),
+                "상태": label_of(r),
                 "사용승인일": _s(r.get("useAprDay")),
                 "경과연수": r.get("age_years"),
                 "대장PK": _s(r.get("mgmBldrgstPk")),

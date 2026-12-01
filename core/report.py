@@ -19,7 +19,7 @@ from docx.shared import Mm, Pt
 
 from core import letters, targets
 from core.conditions import NoticeConditions
-from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
+from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, basis_for, label_of, status_labels
 from core.export import _condition_rows
 from core.ordinances import OrdinanceConditions
 
@@ -49,9 +49,10 @@ class ReportInput:
     include_list: bool = True
 
 
-def describe_filters(f: targets.Filters, dong_names: dict[str, str]) -> list[str]:
+def describe_filters(f: targets.Filters, dong_names: dict[str, str], basis: str = "notice") -> list[str]:
     """화면에서 적용한 좁히기 조건을 사람이 읽는 문장으로."""
-    lines = ["판정 상태: " + (", ".join(STATUS_LABEL[s] for s in f.statuses) or "선택 없음")]
+    labels = status_labels(basis)
+    lines = ["판정 상태: " + (", ".join(labels[s] for s in f.statuses) or "선택 없음")]
     for r in f.rules:
         kind = targets.FIELDS[r.name][1]
         if kind == "choice":
@@ -156,13 +157,14 @@ def build(s: ReportInput) -> bytes:
     doc.add_paragraph(meta).alignment = WD_ALIGN_PARAGRAPH.RIGHT
 
     n, o = s.notice, s.ordinance
+    cand = status_labels(basis_for(n))[CANDIDATE]  # 공고 기준 '1차 후보', 조례 기준 '소규모 노후 건축물'
     total = len(s.all_df)
     status = s.all_df["status"].value_counts().to_dict()
     sms, email = len(s.by_method.get(targets.SMS, [])), len(s.by_method.get(targets.EMAIL, []))
 
     doc.add_heading("1. 요약", 1)
     for line in (
-        f"{s.region} 건축물 {total:,}건을 대조해 1차 후보 {status.get(CANDIDATE, 0):,}건, "
+        f"{s.region} 건축물 {total:,}건을 대조해 {cand} {status.get(CANDIDATE, 0):,}건, "
         f"확인필요 {status.get(NEEDS_CHECK, 0):,}건을 선별했습니다.",
         f"안내 발송 대상은 {len(s.chosen):,}건(문자 {sms:,}건, 이메일 {email:,}건)입니다. 아직 발송하지 않았습니다.",
     ):
@@ -188,7 +190,7 @@ def build(s: ReportInput) -> bytes:
     doc.add_heading("4. 판정 결과", 1)
     _table(doc, ["상태", "건수", "비율"], [
         [label, f"{status.get(code, 0):,}", f"{status.get(code, 0) / total:.1%}" if total else "-"]
-        for code, label in STATUS_LABEL.items()
+        for code, label in status_labels(basis_for(s.notice)).items()
     ] + [["합계", f"{total:,}", "100.0%" if total else "-"]], [70, 50, 50])
     reasons = Counter(
         c for row in s.all_df.loc[s.all_df["status"] == NEEDS_CHECK, "check_reasons"] for c in (row or [])
@@ -201,7 +203,7 @@ def build(s: ReportInput) -> bytes:
     sendable = int(s.all_df["status"].isin(targets.SENDABLE).sum())
     _table(doc, ["단계", "건수"], [
         ["조회", f"{total:,}"],
-        ["안내 가능(1차 후보 + 확인필요)", f"{sendable:,}"],
+        [f"안내 가능({cand} + 확인필요)", f"{sendable:,}"],
         ["좁히기 조건 적용", f"{s.filtered:,}"],
         ["담당자 선택(발송 대상)", f"{len(s.chosen):,}"],
     ], [135, 35])
@@ -220,7 +222,7 @@ def build(s: ReportInput) -> bytes:
                 s.dong_names.get(code, code), f"{len(st_):,}", f"{int((st_ == CANDIDATE).sum()):,}",
                 f"{int((st_ == NEEDS_CHECK).sum()):,}", f"{dong_chosen.get(code, 0):,}",
             ])
-        _table(doc, ["읍·면·동", "조회", "1차 후보", "확인필요", "발송 대상"], rows, [50, 30, 30, 30, 30])
+        _table(doc, ["읍·면·동", "조회", cand, "확인필요", "발송 대상"], rows, [50, 30, 30, 30, 30])
 
     doc.add_heading("7. 유의사항", 1)
     for line in cautions(s):
@@ -249,7 +251,7 @@ def build(s: ReportInput) -> bytes:
             pk: targets.METHOD_LABEL[m] for m, g in s.by_method.items() for pk in targets.column(g, targets.PK)
         }
         rows = [
-            [i, _clean(str(r.get("platPlc") or "")), STATUS_LABEL.get(r.get("status"), ""),
+            [i, _clean(str(r.get("platPlc") or "")), label_of(r),
              method_of.get(str(r.get(targets.PK) or "").strip(), "")]
             for i, r in enumerate(shown.to_dict("records"), 1)
         ]

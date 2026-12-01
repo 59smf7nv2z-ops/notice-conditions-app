@@ -1,7 +1,7 @@
 """탭4 지도 드릴다운 (folium + streamlit-folium).
 
-Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 1차 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
-Level 2  법정동 단위 대상 핀(MarkerCluster, 상태별 모양·색: 1차 후보 물방울 핀 ✓, 확인 필요 네모 핀 ?, 조례만 원형 핀, 상태 토글)
+Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
+Level 2  법정동 단위 대상 핀(MarkerCluster, 상태별 모양·색: 후보 물방울 핀 ✓, 확인 필요 네모 핀 ?, 조례만 원형 핀, 상태 토글)
 Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
 
 좌표·경계는 st.session_state에만 둔다(브이월드 지오코더 응답은 저장 금지). 배경지도는 OSM:
@@ -20,7 +20,7 @@ from app import wheel_picker
 from app.state import Ctx
 from app.tab_region import detail_panel
 from core import boundaries, geocode, regions
-from core.evaluator import STATUS_LABEL
+from core.evaluator import CANDIDATE, label_of, status_labels
 from core.export import result_table
 from core.ordinances import SCALE_RULE_LABEL
 from core.building_cache import upsert_from_title_df
@@ -114,7 +114,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     # --- 상태 토글 · 좌표 가져오기 ---------------------------------------------
     t1, t2, t3, t4 = st.columns([1, 1, 1, 2])
     show = [s for s, c, d in (("CANDIDATE", t1, True), ("NEEDS_CHECK", t2, True), ("ORDINANCE_ONLY", t3, False))
-            if c.checkbox(STATUS_LABEL[s], value=d, key=f"map-show-{s}")]
+            if c.checkbox(status_labels(ctx.basis)[s], value=d, key=f"map-show-{s}")]
     if res is not None and not res.df.empty and show:
         pending = geocode.pending_parcels(res.df, st.session_state["geo"], tuple(show))
         if pending:
@@ -167,7 +167,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                 "fillColor": _green(f["properties"]["후보"], mx) if f["properties"]["상태"] != "미조회" else "#bdbdbd",
             },
             highlight_function=lambda f: {"weight": 3, "color": "#000"},
-            tooltip=folium.GeoJsonTooltip(fields=["full_nm", "상태", "후보", "확인필요"], aliases=["법정동", "상태", "1차 후보", "확인필요"]),
+            tooltip=folium.GeoJsonTooltip(fields=["full_nm", "상태", "후보", "확인필요"], aliases=["법정동", "상태", status_labels(ctx.basis)[CANDIDATE], "확인필요"]),
         ).add_to(m)
 
         if not mapped.empty:
@@ -178,7 +178,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                 best = min(g["status"], key=PRIORITY.index)
                 first = g.iloc[0]
                 pks = ",".join(g["mgmBldrgstPk"].astype(str))
-                label = STATUS_LABEL[best] + (f" 외 {len(g) - 1}동" if len(g) > 1 else "")
+                label = status_labels(ctx.basis)[best] + (f" 외 {len(g) - 1}동" if len(g) > 1 else "")
                 folium.Marker(
                     [first["lat"], first["lng"]], icon=pin_icon(best),
                     tooltip=f"{first['platPlc']} · {label} · PK:{pks}",
@@ -190,7 +190,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             r0 = mapped[mapped["parcel_key"] == focus].iloc[0]
             center, zoom = (r0["lat"], r0["lng"]), 18
         legend = "".join(
-            f'<span style="color:{COLORS[s]}">{SHAPES[s][2]}</span> {STATUS_LABEL[s]}&nbsp;&nbsp;' for s in PRIORITY
+            f'<span style="color:{COLORS[s]}">{SHAPES[s][2]}</span> {status_labels(ctx.basis)[s]}&nbsp;&nbsp;' for s in PRIORITY
         ) + '<span style="color:#bdbdbd">■</span> 미조회 동'
         m.get_root().html.add_child(folium.Element(
             f'<div style="position:fixed;bottom:18px;left:18px;z-index:9999;background:#fff;padding:6px 10px;'
@@ -224,7 +224,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             if len(rows) > 1:
                 i = wheel_picker.wheel_select(
                     st, f"이 필지의 건물 {len(rows)}동", range(len(rows)), key=f"map-bldg-{pick}",
-                    format_func=lambda j: f"{rows.iloc[j]['dongNm'] or '동명 없음'} · {STATUS_LABEL[rows.iloc[j]['status']]}",
+                    format_func=lambda j: f"{rows.iloc[j]['dongNm'] or '동명 없음'} · {label_of(rows.iloc[j])}",
                 )
             else:
                 i = 0

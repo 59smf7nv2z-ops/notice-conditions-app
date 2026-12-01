@@ -85,6 +85,11 @@ class Ctx:
     options: EvalOptions = field(default_factory=EvalOptions)
 
     @property
+    def basis(self) -> str:
+        """판정 근거: 'notice'(공고 적용) | 'ordinance'(조례·법정 기준). 상태 이름이 이것에 따라 바뀐다."""
+        return "notice" if self.notice is not None else "ordinance"
+
+    @property
     def region_label(self) -> str:
         return f"{self.sido} {self.sigungu_name}".replace(f"{self.sido} {self.sido}", self.sido)
 

@@ -11,7 +11,7 @@ from datetime import date
 import pandas as pd
 
 from core.conditions import NoticeConditions
-from core.evaluator import REASON_TEXT, STATUS_LABEL
+from core.evaluator import REASON_TEXT, basis_for, label_of, status_labels
 from core.ordinances import SCALE_RULE_LABEL, OrdinanceConditions
 
 # 결과 컬럼(화면·파일 공통). (표시 이름, 만드는 함수)
@@ -37,7 +37,7 @@ COLUMNS: list[tuple[str, callable]] = [
     ("도로명주소", lambda r: _join(r.get("newPlatPlc"))),
     ("건물명", lambda r: _join(r.get("bldNm"))),
     ("동명", lambda r: _join(r.get("dongNm"))),
-    ("상태", lambda r: STATUS_LABEL.get(r.get("status"), r.get("status"))),
+    ("상태", label_of),
     ("사유", lambda r: _join(r.get("reason_text"))),
     ("확인필요 사유", lambda r: "; ".join(REASON_TEXT.get(c, c) for c in (r.get("check_reasons") or []))),
     ("현장확인 항목", lambda r: _join(r.get("field_checklist"))),
@@ -138,7 +138,7 @@ def _summary_rows(s: ExportSummary, df: pd.DataFrame) -> list[tuple[str, object]
         ("조례 규모 기준", SCALE_RULE_LABEL.get(o.scale_rule_type, o.scale_rule_type) if o else ""),
         ("총 건물 수", len(df)),
     ]
-    for code, label in STATUS_LABEL.items():
+    for code, label in status_labels(basis_for(s.notice)).items():
         rows.append((label, int(counts.get(code, 0))))
     if s.failed_dongs:
         rows.append(("조회 실패 동", ", ".join(f"{k}({v})" for k, v in s.failed_dongs.items())))

@@ -34,6 +34,25 @@ STATUS_LABEL = {
     ORDINANCE_ONLY: "조례만 충족",
     NOT_ELIGIBLE: "비해당",
 }
+ORDINANCE_CANDIDATE = "소규모 노후 건축물"  # 공고 없이 조례·법정 기준으로 판정하면 '1차 후보'라는 말을 쓰지 않는다
+
+
+def basis_for(notice) -> str:
+    """판정 근거: 공고를 적용했으면 'notice', 아니면(조례·법정 기준) 'ordinance'."""
+    return "notice" if notice is not None else "ordinance"
+
+
+def status_labels(basis: str) -> dict[str, str]:
+    return STATUS_LABEL | ({CANDIDATE: ORDINANCE_CANDIDATE} if basis == "ordinance" else {})
+
+
+def status_label(status: str, basis: str) -> str:
+    return status_labels(basis).get(status, status)
+
+
+def label_of(row) -> str:
+    """판정 결과 행의 상태 이름(판정 때 근거에 맞춰 넣은 status_label, 없으면 공고 기준 이름)."""
+    return row.get("status_label") or STATUS_LABEL.get(row.get("status"), row.get("status") or "")
 
 REASON_TEXT = {
     # 확인필요(UNKNOWN)
@@ -515,6 +534,7 @@ def evaluate(
     else:
         primary_table, secondary_table = legal_table(eval_date, options), None
     notice_primary = notice is not None
+    labels = status_labels("notice" if notice_primary else "ordinance")
     ord_numbers = bool(ordinance and ordinance.has_scale_numbers())
 
     if "structure_std" not in df.columns or "use_std" not in df.columns:
@@ -549,7 +569,7 @@ def evaluate(
         notice_checks = p_checks if notice_primary else None
         ord_checks = s_checks if notice_primary else p_checks
         out_cols["status"].append(status)
-        out_cols["status_label"].append(STATUS_LABEL[status])
+        out_cols["status_label"].append(labels[status])
         out_cols["reasons"].append(codes)
         out_cols["reason_text"].append(_reason_text(codes, primary_table.label))
         out_cols["check_reasons"].append(codes if status == NEEDS_CHECK else [])

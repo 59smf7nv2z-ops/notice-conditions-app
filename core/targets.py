@@ -15,7 +15,7 @@ import pandas as pd
 
 from core import letters
 from core.conditions import NoticeConditions
-from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
+from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, label_of
 
 SMS, EMAIL = "SMS", "EMAIL"
 METHOD_LABEL = {SMS: "문자", EMAIL: "이메일"}
@@ -151,7 +151,7 @@ def send_table(rows: pd.DataFrame, template: str, notice: NoticeConditions | Non
         item |= {
             "지번주소": str(r.get("platPlc") or ""),
             "도로명주소": str(r.get("newPlatPlc") or ""),
-            "판정상태": STATUS_LABEL.get(r.get("status"), r.get("status")),
+            "판정상태": label_of(r),
             "확인필요사유": "; ".join(REASON_TEXT.get(c, c) for c in (r.get("check_reasons") or [])),
             "대장PK": str(r.get(PK) or ""),
         }

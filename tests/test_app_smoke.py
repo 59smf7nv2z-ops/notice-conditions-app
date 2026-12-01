@@ -224,7 +224,7 @@ def test_query_judge_and_rerun_without_refetch(fakes):
     assert fakes == ["10100"]
     assert metric(at, "총 건물 수") == "4"
     # 조례(종로구, 규모 수치 없음) 기준: 30년 이상 2건 후보, 사용승인일 공란 1건 확인필요, 2015년 1건 비해당
-    assert (metric(at, "1차 후보"), metric(at, "확인필요"), metric(at, "비해당")) == ("2", "1", "1")
+    assert (metric(at, "소규모 노후 건축물"), metric(at, "확인필요"), metric(at, "비해당")) == ("2", "1", "1")  # 조례 기준이라 '1차 후보' 대신
     at.run()  # 다시 그려도 재조회하지 않음
     assert fakes == ["10100"] and not at.exception
     assert any(d.label == "Excel 내려받기" for d in at.download_button)

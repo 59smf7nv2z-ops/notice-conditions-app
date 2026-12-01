@@ -11,7 +11,7 @@ from core.store import cache, usage
 from core import building_api
 from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
-from core.evaluator import REASON_TEXT, STATUS_LABEL
+from core.evaluator import REASON_TEXT, label_of, status_labels
 from core.export import ExportSummary, export_filename, result_table, to_csv_bytes, to_excel_bytes
 from core.pipeline import RegionResult, run_region
 
@@ -80,7 +80,7 @@ def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") ->
     with c1:
         st.markdown(f"**{row.get('platPlc') or ''}**  \n{row.get('newPlatPlc') or ''}")
         spec = {
-            "상태": STATUS_LABEL.get(row["status"]),
+            "상태": label_of(row),
             "사용승인일": row.get("useAprDay") or "(없음)",
             "경과연수": "확인 필요" if pd.isna(row.get("age_years")) else f"{int(row.get('age_years'))}년",
             "지상/지하층수": f"{row.get('grndFlrCnt')} / {row.get('ugrndFlrCnt')}",
@@ -276,11 +276,11 @@ def render(ctx: Ctx) -> RegionResult | None:
     cols = st.columns(5)
     cols[0].metric("총 건물 수", f"{s['TOTAL']:,}")
     for c, code in zip(cols[1:], STATUS_ORDER):
-        c.metric(STATUS_LABEL[code], f"{s[code]:,}")
+        c.metric(status_labels(ctx.basis)[code], f"{s[code]:,}")
     if ctx.test_mode:
         st.caption("시험용: 다른 지역 공고를 적용한 결과입니다.")
 
-    picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=STATUS_LABEL.get)
+    picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=status_labels(ctx.basis).get)
     df = res.df[res.df["status"].isin(picked)].reset_index(drop=True)
     table = result_table(df)
     event = st.dataframe(

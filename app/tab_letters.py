@@ -12,7 +12,7 @@ from app import llm_notice, template_editor
 from app.state import Ctx
 from core.store import usage
 from core import letters, report, targets
-from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
+from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, label_of, status_labels
 from core.llm import factory
 from core.pipeline import RegionResult
 
@@ -99,7 +99,7 @@ def _rule(ctx: Ctx, base: pd.DataFrame, name: str) -> targets.Rule:
 
 def _filters(ctx: Ctx, df: pd.DataFrame) -> targets.Filters:
     status = _kept(
-        st.multiselect, "판정 상태", "statuses", [CANDIDATE], options=list(targets.SENDABLE), format_func=STATUS_LABEL.get
+        st.multiselect, "판정 상태", "statuses", [CANDIDATE], options=list(targets.SENDABLE), format_func=status_labels(ctx.basis).get
     )
     f = targets.Filters(statuses=status)
     base = df[df["status"].isin(status)]
@@ -157,7 +157,7 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
                 "발송": [c["include"] for c in picked],
                 "방법": [targets.METHOD_LABEL[c["method"]] for c in picked],
                 "지번주소": rows["platPlc"],
-                "상태": rows["status"].map(STATUS_LABEL),
+                "상태": [label_of(r) for _, r in rows.iterrows()],
                 "주용도": targets.column(rows, "mainPurpsCdNm"),
                 "지상층수": rows["grndFlrCnt"],
                 "연면적(㎡)": rows["totArea"],
@@ -345,7 +345,7 @@ def _report(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int
         filtered=filtered,
         chosen=chosen,
         by_method=by,
-        filters=report.describe_filters(filters, ctx.bjdong_names),
+        filters=report.describe_filters(filters, ctx.bjdong_names, basis=ctx.basis),
         templates=ready,
         notice=ctx.notice,
         ordinance=ctx.ordinance,
