@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date
 
 import streamlit as st
@@ -102,6 +103,13 @@ def _lines(text: str) -> list[str]:
     return [x.strip() for x in text.splitlines() if x.strip()]
 
 
+# 원문 근거에서 뽑은 칸: 연한 강조 배경 + 왼쪽 막대(밝은·어두운 테마 모두에서 읽히는 반투명 색)
+EVIDENCE_CSS = """<style>
+[class*="st-key-ev-"] { background: rgba(255, 190, 0, .12); border-left: 3px solid rgba(214, 150, 0, .75);
+  border-radius: 6px; padding: 4px 8px 2px 10px; }
+</style>"""
+
+
 def editor(draft: dict) -> None:
     n: NoticeConditions = draft["notice"]
     st.markdown(
@@ -127,35 +135,58 @@ def editor(draft: dict) -> None:
 
     left, right = st.columns([3, 2])
     opts = _sigungu_options()
+    ev = n.evidence
+
+    def lab(text: str, *fields: str) -> str:
+        return text + (" · 원문 근거 있음" if any(f in ev for f in fields) else "")
+
+    def mark(*fields: str):  # 원문 근거에서 뽑은 칸은 강조 상자로 감싼다(CSS .st-key-ev-*)
+        return st.container(key=f"ev-{fields[0]}") if any(f in ev for f in fields) else nullcontext()
+
+    st.markdown(EVIDENCE_CSS, unsafe_allow_html=True)
     with left, st.form("draft-form"):
         nid = st.text_input("공고 ID(파일 이름)", n.notice_id)
-        program = st.text_input("사업명", n.program_name or "")
-        gov = st.text_input("지자체", n.local_gov or "")
+        with mark("program_name"):
+            program = st.text_input(lab("사업명", "program_name"), n.program_name or "")
+        with mark("local_gov"):
+            gov = st.text_input(lab("지자체", "local_gov"), n.local_gov or "")
         codes = st.multiselect("적용 시군구", list(opts), default=[c for c in n.sigungu_codes if c in opts], format_func=opts.get)
-        period = st.text_input("접수기간(원문)", n.application_period or "")
-        d1, d2 = st.columns(2)
-        start = d1.date_input("접수 시작", n.apply_start, format="YYYY-MM-DD")
-        end = d2.date_input("접수 종료", n.apply_end, format="YYYY-MM-DD")
+        with mark("application_period"):
+            period = st.text_input(lab("접수기간(원문)", "application_period"), n.application_period or "")
+            d1, d2 = st.columns(2)
+            start = d1.date_input("접수 시작", n.apply_start, format="YYYY-MM-DD")
+            end = d2.date_input("접수 종료", n.apply_end, format="YYYY-MM-DD")
         y1, y2 = st.columns(2)
-        min_years = y1.number_input("경과연수(년 이상, 0=없음)", 0, 100, n.min_years or 0)
+        with y1, mark("min_years", "built_before_year"):
+            min_years = st.number_input(lab("경과연수(년 이상, 0=없음)", "min_years", "built_before_year"), 0, 100, n.min_years or 0)
         f1, f2 = st.columns(2)
-        max_floors = f1.number_input("층수(0=없음)", 0, 100, n.max_floors or 0)
+        with f1, mark("max_floors"):
+            max_floors = st.number_input(lab("층수(0=없음)", "max_floors"), 0, 100, n.max_floors or 0)
         fb = wheel_picker.wheel_select(f2, "층수 경계", ["LE", "LT"], index=["LE", "LT"].index(n.floors_bound), format_func=BOUND.get, key=f"draft-fb-{n.notice_id}")
         a1, a2 = st.columns(2)
-        max_area = a1.number_input("연면적 ㎡(0=없음)", 0.0, 100000.0, float(n.max_area or 0))
+        with a1, mark("max_area"):
+            max_area = st.number_input(lab("연면적 ㎡(0=없음)", "max_area"), 0.0, 100000.0, float(n.max_area or 0))
         ab = wheel_picker.wheel_select(a2, "연면적 경계", ["LE", "LT"], index=["LE", "LT"].index(n.area_bound), format_func=BOUND.get, key=f"draft-ab-{n.notice_id}")
-        uses = st.text_input("용도(쉼표로 구분)", ", ".join(n.use_filter))
-        structs = st.text_input("구조(쉼표로 구분)", ", ".join(n.structure_filter))
+        with mark("use_filter"):
+            uses = st.text_input(lab("용도(쉼표로 구분)", "use_filter"), ", ".join(n.use_filter))
+        with mark("structure_filter"):
+            structs = st.text_input(lab("구조(쉼표로 구분)", "structure_filter"), ", ".join(n.structure_filter))
         c1, c2 = st.columns(2)
-        coll = wheel_picker.wheel_select(c1, "집합건물 제외", list(TRI), index=list(TRI.values()).index(n.collective_excluded), key=f"draft-coll-{n.notice_id}")
-        multi = wheel_picker.wheel_select(c2, "공동주택 제외", list(TRI), index=list(TRI.values()).index(n.multi_housing_excluded), key=f"draft-multi-{n.notice_id}")
-        excl = st.text_area("제외대상(한 줄에 하나)", "\n".join(n.exclusions))
-        offmap = st.text_area("대장 외 조건 · 현장 확인(한 줄에 하나)", "\n".join(n.offmap_conditions))
+        coll = wheel_picker.wheel_select(c1, lab("집합건물 제외", "collective_excluded"), list(TRI), index=list(TRI.values()).index(n.collective_excluded), key=f"draft-coll-{n.notice_id}")
+        multi = wheel_picker.wheel_select(c2, lab("공동주택 제외", "multi_housing_excluded"), list(TRI), index=list(TRI.values()).index(n.multi_housing_excluded), key=f"draft-multi-{n.notice_id}")
+        with mark("exclusions"):
+            excl = st.text_area(lab("제외대상(한 줄에 하나)", "exclusions"), "\n".join(n.exclusions))
+        with mark("offmap_conditions"):
+            offmap = st.text_area(lab("대장 외 조건 · 현장 확인(한 줄에 하나)", "offmap_conditions"), "\n".join(n.offmap_conditions))
         r1, r2 = st.columns(2)
-        reception = r1.text_input("접수처", n.contact.reception or "")
-        inquiry = r2.text_input("문의처", n.contact.inquiry or "")
-        method = st.text_input("신청방법", n.contact.apply_method or "")
-        docs = st.text_input("제출서류(쉼표로 구분)", ", ".join(n.contact.documents))
+        with r1, mark("contact.reception"):
+            reception = st.text_input(lab("접수처", "contact.reception"), n.contact.reception or "")
+        with r2, mark("contact.inquiry"):
+            inquiry = st.text_input(lab("문의처", "contact.inquiry"), n.contact.inquiry or "")
+        with mark("contact.apply_method"):
+            method = st.text_input(lab("신청방법", "contact.apply_method"), n.contact.apply_method or "")
+        with mark("contact.documents"):
+            docs = st.text_input(lab("제출서류(쉼표로 구분)", "contact.documents"), ", ".join(n.contact.documents))
         overwrite = st.checkbox("같은 공고 ID가 있으면 덮어쓰기")
         saved = st.form_submit_button("검수 완료로 저장", type="primary")
     with right:

@@ -107,15 +107,24 @@ def summary(res: nh.HuntResult | None, eval_date: date, label: str) -> None:
         st.warning("찾은 글이 모두 다른 지역 공고라 적용하지 않았습니다. 아래 '공고 검색 결과'에서 다른 글을 고르세요.")
         return
     if a and a.error:
-        st.error(f"공고에서 조건을 뽑지 못했습니다({a.error}). 아래 '공고 검색 결과'에서 다른 글을 고르거나 공고문을 직접 올리세요.")
+        st.error(f"공고에서 조건을 뽑지 못했습니다({a.error}). 아래 '공고 검색 결과'에서 다른 글을 고르거나, {GUIDE}")
         return
     if a and a.sources:
-        st.info("올해 글을 열어 봤지만 조건을 뽑을 수 있는 공고가 아니었습니다(" + "; ".join(r.reason for r in a.sources[:3]) + "). 아래 '공고 검색 결과'에서 다른 글을 고르세요.")
+        st.info("올해 글을 열어 봤지만 조건을 뽑을 수 있는 공고가 아니었습니다(" + "; ".join(r.reason for r in a.sources[:3])
+                + "). 아래 '공고 검색 결과'에서 다른 글을 고르거나, " + GUIDE)
         return
     st.info(f"공고 검색: {res.message}")
 
 
-def _status_lines(a: nh.AutoExtract) -> None:
+GUIDE = "실패한 글은 원문 사이트에서 직접 확인하거나, 공고 파일을 내려받아 '공고문 직접 올리기'로 올려 주세요."
+
+
+def _go_upload() -> None:
+    st.session_state["home_mode"] = "upload"  # 처음 화면의 '공고문 직접 올리기' 칸을 연다
+
+
+def _status_lines(a: nh.AutoExtract, prefix: str | None = None) -> None:
+    """글별 결과. 실패한 글이 있으면 안내와(prefix가 있으면) '공고 파일 올리기로 가기' 버튼."""
     tags = {s.url: i + 1 for i, s in enumerate(a.merged.sources)} if a.merged else {}
     for r in a.sources:
         if r.status == "used" and r.candidate.url in tags:
@@ -125,6 +134,10 @@ def _status_lines(a: nh.AutoExtract) -> None:
             st.markdown(f"– [{r.candidate.title}]({r.candidate.url}) · {why}")
         else:
             st.markdown(f"✗ [{r.candidate.title}]({r.candidate.url}) · {r.reason}")
+    if any(r.status != "used" for r in a.sources):
+        st.caption(GUIDE + " 제목을 누르면 원문이 새 탭에서 열립니다.")
+        if prefix:
+            st.button("공고 파일 올리기로 가기", key=f"{prefix}-go-upload", icon=":material/upload_file:", on_click=_go_upload)
 
 
 def _md(text: str) -> str:
@@ -190,7 +203,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     a = res.auto
     if a and a.sources:
         with st.expander(f"추출한 글 {len(a.sources)}건", expanded=a.merged is None):
-            _status_lines(a)
+            _status_lines(a, prefix)
             pages = [r for r in a.sources if r.page and r.page.attachments]
             for r in pages[:3]:
                 st.caption(f"첨부파일 — {r.candidate.source}(공고문 원본이면 내려받아 직접 올리세요)")
