@@ -1,4 +1,4 @@
-"""탭4 지도 드릴다운 (folium + streamlit-folium).
+"""2단계 '후보 목록·지도'의 지도 부분(candidates_view가 부른다).
 
 Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
@@ -20,14 +20,13 @@ from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
 from app import naver_map, wheel_picker
-from app.map_style import UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
+from app.map_style import PRIORITY, UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
 from app.state import Ctx
-from app.tab_region import detail_panel
+from app.tab_region import STATUS_ORDER, detail_panel
 from core.store import cache
 from core import boundaries, geocode, regions
 from core.evaluator import CANDIDATE, label_of, status_labels
 from core.export import result_table
-from core.ordinances import SCALE_RULE_LABEL
 from core.pipeline import RegionResult, run_region
 
 
@@ -44,27 +43,6 @@ def _init() -> None:
     st.session_state.setdefault("map_pick", None)  # 선택한 필지 키
     st.session_state.setdefault("map_focus", None)  # 지도를 옮겨 보여 줄 필지(표에서 고른 것만. 핀은 이미 보이므로 옮기지 않는다)
     st.session_state.setdefault("letter_pins", set())  # 지도에서 안내문 대상에 추가한 대장PK
-
-
-def _banner(ctx: Ctx) -> None:
-    n, o = ctx.notice, ctx.ordinance
-    parts = []
-    if n:
-        bound = lambda v, b, u: f"{v:g}{u} {'이하' if b == 'LE' else '미만'}" if isinstance(v, float) else f"{v}{u} {'이하' if b == 'LE' else '미만'}"  # noqa: E731
-        nums = [f"{n.min_years}년 이상" if n.min_years else ""]
-        nums += [bound(n.max_floors, n.floors_bound, "층") if n.max_floors else "", bound(n.max_area, n.area_bound, "㎡") if n.max_area else ""]
-        code, _ = n.period_status(ctx.eval_date)
-        state = {"OPEN": "접수 중", "NOT_STARTED": "접수 전", "CLOSED": "접수 마감", "UNKNOWN": "기간 확인 불가"}[code]
-        period = f"접수 {n.apply_start or '?'}~{n.apply_end or '?'}" if (n.apply_start or n.apply_end) else "접수기간 미상"
-        parts.append(f"**{n.program_name or n.notice_id}** · {period} ({state}) · {'검수 완료' if n.reviewed else '미검수'}")
-        parts.append("핵심 조건: " + ", ".join(x for x in nums if x))
-    else:
-        parts.append("공고 없음 – 조례 기준 판정" if o else "공고·조례 없음 – 법정 기준(30년)")
-    if o:
-        parts.append(f"조례 규모 기준: {SCALE_RULE_LABEL.get(o.scale_rule_type, o.scale_rule_type)}")
-    if ctx.test_mode:
-        parts.append(":red-badge[시험용]")
-    st.markdown("  \n".join(parts))
 
 
 def _emd_counts(res: RegionResult | None, sgg: str) -> dict[str, dict[str, int]]:
@@ -85,137 +63,131 @@ def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
+    """[지도 좌표 불러오기] → 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'. 표는 아래 후보 목록 하나(tab_region.result_list)."""
     _init()
-    _banner(ctx)
     sgg = ctx.sigungu_cd
+    show = [s for s in st.session_state.get("status-filter", STATUS_ORDER[:3]) if s in PRIORITY]  # 후보 표의 상태 필터를 같이 쓴다
+    parcels = _parcels(res, show) if res is not None and not res.df.empty else pd.DataFrame()
+    mapped = parcels[parcels["geo_status"] == "OK"] if not parcels.empty else parcels
+    if not parcels.empty:
+        _geocode_button(res, sgg, show)
+
     try:
         sig = boundaries.sigungu_boundary(sgg, cache=st.session_state["bounds"])
         emd = boundaries.emd_boundaries(sgg, cache=st.session_state["bounds"])
     except boundaries.BoundaryError as e:
         st.error(str(e))
-        return
-
+        sig = emd = None
     queried: set = st.session_state["queried"].get(sgg, set())
-    queried_emd = {boundaries.emd_code(sgg, b) for b in queried}
-    counts = _emd_counts(res, sgg)
-    mx = max((c.get("CANDIDATE", 0) for c in counts.values()), default=0)
 
-    # --- 상태 토글 · 좌표 가져오기 ---------------------------------------------
-    t1, t2, t3, t4 = st.columns([1, 1, 1, 2])
-    show = [s for s, c, d in (("CANDIDATE", t1, True), ("NEEDS_CHECK", t2, True), ("ORDINANCE_ONLY", t3, False))
-            if c.checkbox(status_labels(ctx.basis)[s], value=d, key=f"map-show-{s}")]
-    if res is not None and not res.df.empty and show:
-        pending = geocode.pending_parcels(res.df, st.session_state["geo"], tuple(show))
-        if pending:
-            if t4.button(f"지도 좌표 가져오기 (필지 {len(pending)}곳, 좌표 조회 최대 {2 * len(pending)}회)", type="primary"):
-                bar = st.progress(0.0, "좌표 조회 중")
-                try:
-                    g = geocode.geocode_buildings(
-                        res.df, st.session_state["geo"], statuses=tuple(show),
-                        progress=lambda d, t: bar.progress(d / t, f"좌표 조회 {d}/{t}"),
-                    )
-                except geocode.GeocodeAuthError as e:
-                    st.error(str(e))
-                    g = None
-                bar.empty()
-                if g and g.stopped:
-                    st.error(g.stopped)
-                elif g:
-                    st.session_state.setdefault("geo_msg", {})[sgg] = (
-                        f"지오코더 호출 {g.calls}회 · 좌표 {g.found}개 · 못 찾음 {len(g.not_found)}개"
-                        + (f" · 오류 {len(g.errors)}개" if g.errors else "")
-                    )
-                    st.rerun()
-        else:
-            t4.caption(st.session_state.get("geo_msg", {}).get(sgg) or "표시할 건물의 좌표를 모두 받았습니다.")
-
-    parcels = _parcels(res, show) if res is not None and not res.df.empty else pd.DataFrame()
-    mapped = parcels[parcels["geo_status"] == "OK"] if not parcels.empty else parcels
-
-    # --- 지도: 네이버(키·URL 등록이 있을 때) → 아니면 Leaflet ----------------------
-    labels = status_labels(ctx.basis)
-    emd_style = {}
-    for f in emd["features"]:
-        code = f["properties"]["emd_cd"]
-        c, q = counts.get(code, {}), code in queried_emd
-        detail = f"{labels[CANDIDATE]} {c.get('CANDIDATE', 0)} · 확인필요 {c.get('NEEDS_CHECK', 0)}" if q else "미조회"
-        emd_style[code] = {"fill": dong_fill(c.get("CANDIDATE", 0), mx, q), "queried": q,
-                           "tip": f"{f['properties'].get('full_nm', code)} · {detail}"}
-    items = naver_map.parcel_items(mapped, sgg, ctx.basis) if not mapped.empty else []
-    kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
-              bbox=_bbox(sig), basis=ctx.basis, map_id=sgg)
-    left, right = st.columns([2, 1])
-    with left:
-        if naver_map.available():
-            names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
-            ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
-            if ev.auth_failed:
-                st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
-        else:
-            if st.session_state.get("naver_auth_failed"):
-                st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
-            ev = render_leaflet(**kw)
-        st.caption("경계: 브이월드(국토교통부) · 좌표는 이 세션에만 둡니다.")
+    ev = MapEvent(pick=None, dong=None)
+    left, right = st.columns([2, 1]) if sig else (st.container(), st.container())
+    if sig:
+        queried_emd = {boundaries.emd_code(sgg, b) for b in queried}
+        counts = _emd_counts(res, sgg)
+        mx = max((c.get("CANDIDATE", 0) for c in counts.values()), default=0)
+        labels = status_labels(ctx.basis)
+        emd_style = {}
+        for f in emd["features"]:
+            code = f["properties"]["emd_cd"]
+            c, q = counts.get(code, {}), code in queried_emd
+            detail = f"{labels[CANDIDATE]} {c.get('CANDIDATE', 0)} · 확인필요 {c.get('NEEDS_CHECK', 0)}" if q else "미조회"
+            emd_style[code] = {"fill": dong_fill(c.get("CANDIDATE", 0), mx, q), "queried": q,
+                               "tip": f"{f['properties'].get('full_nm', code)} · {detail}"}
+        # 지도에서 동을 조회했으면 그 동 경계로, 아니면 시·군·구 경계로 맞춘다
+        target = next((f for f in emd["features"] if f["properties"]["emd_cd"] == st.session_state.get("map_zoom_to")), None)
+        items = naver_map.parcel_items(mapped, sgg, ctx.basis) if not mapped.empty else []
+        kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
+                  bbox=_bbox({"features": [target]} if target else sig), basis=ctx.basis, map_id=sgg)
+        with left:
+            if naver_map.available():
+                names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
+                ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
+                if ev.auth_failed:
+                    st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
+            else:
+                if st.session_state.get("naver_auth_failed"):
+                    st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
+                ev = render_leaflet(**kw)
+            st.caption("경계: 브이월드(국토교통부) · 좌표는 이 세션에만 둡니다.")
     if ev.pick:
         # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
         st.session_state["map_pick"] = ev.pick
     if ev.dong:
         st.session_state["map_dong"] = ev.dong
     clicked_emd = st.session_state.get("map_dong")
+    clicked_emd = clicked_emd if clicked_emd and clicked_emd.startswith(sgg) else None
 
     with right:
         if clicked_emd:
             _dong_panel(ctx, clicked_emd, queried)
         pick = st.session_state["map_pick"]
         if pick is not None and not parcels.empty and (parcels["parcel_key"] == pick).any():
-            rows = parcels[parcels["parcel_key"] == pick]
-            if len(rows) > 1:
-                i = wheel_picker.wheel_select(
-                    st, f"이 필지의 건물 {len(rows)}동", range(len(rows)), key=f"map-bldg-{pick}",
-                    format_func=lambda j: f"{rows.iloc[j]['dongNm'] or '동명 없음'} · {label_of(rows.iloc[j])}",
-                )
-            else:
-                i = 0
-            row = rows.iloc[i]
-            detail_panel(row, compact=True, key_prefix="map-")
-            pk = str(row["mgmBldrgstPk"])
-            pins: set = st.session_state["letter_pins"]
-            if pk in pins:
-                if st.button("안내문 대상에서 빼기"):
-                    pins.discard(pk)
-                    st.rerun()
-            elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 추가", type="primary"):
-                pins.add(pk)
-                st.rerun()
-            if pins:
-                st.caption(f"지도에서 고른 안내문 대상 {len(pins)}건 (위 '3 안내문' 단계에서 씀)")
+            _building_panel(parcels[parcels["parcel_key"] == pick], pick)
         elif not clicked_emd:
-            st.caption("핀을 누르면 건물 상세가, 읍·면·동 경계를 누르면 그 동 정보가 여기에 나옵니다.")
+            st.caption("핀을 누르면 건물 상세가, 읍·면·동 경계를 누르면 그 동 정보가 여기에 나옵니다. 아래 표에서 행을 골라도 됩니다.")
 
-    # --- 표 · 좌표 없음 ----------------------------------------------------------
     if parcels.empty:
         if res is None or res.df.empty:
-            st.info("'지역 일괄 대조' 화면에서 '조회·판정'을 누르거나, 지도에서 읍·면·동 경계를 눌러 조회하세요.")
+            st.info("'조회·판정'을 누르거나, 지도에서 읍·면·동 경계를 눌러 조회하세요.")
         return
-    st.markdown("**지도 대상 건물** (행을 고르면 상세 패널이 열리고 지도가 그 건물로 이동)")
-    view = parcels.reset_index(drop=True)
-    table = result_table(view)
-    table.insert(0, "좌표", view["geo_status"].values)
-    ev = st.dataframe(table, hide_index=True, use_container_width=True, on_select="rerun",
-                      selection_mode="single-row", key=f"map-table-{sgg}")
-    sel = ev.selection.rows if ev and ev.selection else []
-    # 표 선택은 다시 그려도 남아 있으므로, 선택이 '바뀌었을 때'만 지도 선택을 덮어쓴다(핀 클릭이 우선)
-    sel_key = view.iloc[sel[0]]["parcel_key"] if sel else None
-    if sel_key != st.session_state.get("map_table_sel"):
-        st.session_state["map_table_sel"] = sel_key
-        if sel_key is not None and sel_key != st.session_state["map_pick"]:
-            st.session_state["map_pick"] = st.session_state["map_focus"] = sel_key
-            st.rerun()  # 지도는 위에 이미 그려졌으므로, 그 건물로 옮기려면 한 번 더 그린다
-    missing = view[view["geo_status"] == "좌표 없음"]
+    missing = parcels[parcels["geo_status"] == "좌표 없음"]
     if not missing.empty:
         with st.expander(f"좌표 없음 {len(missing)}건 (표에는 있고 지도에는 없음)"):
             st.dataframe(result_table(missing)[["지번주소", "도로명주소", "상태", "대장PK"]], hide_index=True)
 
+
+PROVIDER_NAME = {"naver": "네이버", "vworld": "브이월드", "none": "지오코딩 키 없음"}
+
+
+def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
+    """좌표는 이 버튼을 눌러야 받는다(조회·판정만으로는 지오코딩하지 않음)."""
+    pending = geocode.pending_parcels(res.df, st.session_state["geo"], tuple(show))
+    if not pending:
+        st.caption(st.session_state.get("geo_msg", {}).get(sgg) or "표시할 건물의 좌표를 모두 받았습니다.")
+        return
+    prov = PROVIDER_NAME[geocode.provider()]
+    if not st.button(f"지도 좌표 불러오기 (필지 {len(pending)}곳 · {prov} 약 {len(pending)}회)", type="primary"):
+        return
+    bar = st.progress(0.0, "좌표 조회 중")
+    try:
+        g = geocode.geocode_buildings(res.df, st.session_state["geo"], statuses=tuple(show),
+                                      progress=lambda d, t: bar.progress(d / t, f"좌표 조회 {d}/{t}"))
+    except geocode.GeocodeAuthError as e:
+        st.error(str(e))
+        g = None
+    bar.empty()
+    if g and g.stopped:
+        st.error(g.stopped)
+    elif g:
+        by = " · ".join(f"{PROVIDER_NAME.get(k, k)} {v}회" for k, v in g.calls_by.items()) or f"{g.calls}회"
+        st.session_state.setdefault("geo_msg", {})[sgg] = (
+            f"좌표 조회 {by} · 좌표 {g.found}개 · 못 찾음 {len(g.not_found)}개" + (f" · 오류 {len(g.errors)}개" if g.errors else "")
+        )
+        st.rerun()
+
+
+def _building_panel(rows: pd.DataFrame, pick: str) -> None:
+    if len(rows) > 1:
+        i = wheel_picker.wheel_select(
+            st, f"이 필지의 건물 {len(rows)}동", range(len(rows)), key=f"map-bldg-{pick}",
+            format_func=lambda j: f"{rows.iloc[j]['dongNm'] or '동명 없음'} · {label_of(rows.iloc[j])}",
+        )
+    else:
+        i = 0
+    row = rows.iloc[i]
+    detail_panel(row, compact=True, key_prefix="map-")
+    pk = str(row["mgmBldrgstPk"])
+    pins: set = st.session_state["letter_pins"]
+    if pk in pins:
+        if st.button("안내문 대상에서 빼기"):
+            pins.discard(pk)
+            st.rerun()
+    elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 추가", type="primary"):
+        pins.add(pk)
+        st.rerun()
+    if pins:
+        st.caption(f"지도에서 고른 안내문 대상 {len(pins)}건 (위 '3 안내문' 단계에서 씀)")
 
 def tiles() -> tuple[str, str | None]:
     """배경지도: VWORLD_MAP_KEY(브이월드 2D 지도, 도메인 제한 키)가 있으면 브이월드, 없으면 OpenStreetMap."""
@@ -303,6 +275,7 @@ def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
         if r.failed_dongs:
             st.error("조회하지 못한 동이 있습니다: " + ", ".join(r.failed_dongs))
         else:
+            st.session_state["map_zoom_to"] = emd_cd  # 다시 그릴 때 이 동 경계로 줌
             st.rerun()
 
 

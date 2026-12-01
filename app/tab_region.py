@@ -1,4 +1,4 @@
-"""탭2 지역 일괄 대조: 조회·판정, 통계, 결과표, 건물 상세, 내보내기."""
+"""2단계 '후보 목록·지도'의 위(조회·판정, 현황)와 아래(필터·후보 표·내보내기). 지도는 map_view, 묶음은 candidates_view."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import streamlit as st
 
 from app.state import Ctx
 from core.store import cache, usage
-from core import building_api
+from core import building_api, geocode
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, label_of, status_labels
 from core.export import ExportSummary, export_filename, result_table, to_csv_bytes, to_excel_bytes
@@ -87,7 +87,7 @@ def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") ->
             "대장 구분": f"{row.get('regstrGbCdNm')} · {row.get('mainAtchGbCdNm')}",
             "대장PK": row.get("mgmBldrgstPk"),
         }
-        st.table(pd.DataFrame({"항목": list(spec), "값": [str(v) for v in spec.values()]}))
+        st.table(pd.DataFrame({"항목": list(spec), "값": [str(v) for v in spec.values()]}), hide_index=True)
     with c2:
         st.markdown(f"**사유** {row['reason_text']}")
         if row["check_reasons"]:
@@ -118,7 +118,7 @@ def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") ->
         ]
     )
     st.markdown("**조건별 비교**")
-    st.dataframe(comp, hide_index=True, use_container_width=True)
+    st.table(comp, hide_index=True)  # 줄바꿈되는 표: 좁은 오른쪽 칸에서도 글자가 잘리지 않게
 
 
 def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
@@ -136,17 +136,18 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return _run(ctx, view, fetch=False), view
 
 
-def render(ctx: Ctx) -> RegionResult | None:
+def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
+    """조회·판정 버튼과 현황(건수). 보여 줄 판정 결과와 그 동 목록을 돌려준다."""
     banners(ctx)
     if not ctx.bjdong_cds:
         st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
-        return None
+        return None, []
 
     try:
         building_api.api_key()
     except building_api.BuildingApiAuthError as e:
         st.error(str(e))
-        return None
+        return None, []
 
     queried: set = st.session_state["queried"].setdefault(ctx.sigungu_cd, set())
     new = [b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) not in st.session_state["raw"]]
@@ -184,7 +185,7 @@ def render(ctx: Ctx) -> RegionResult | None:
             res = _run(ctx, ctx.bjdong_cds, fetch=True, refresh=refresh)
         except (building_api.BuildingApiAuthError, usage.LimitExceeded) as e:
             st.error(str(e))
-            return None
+            return None, []
         queried.update(b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) in st.session_state["raw"])
         st.session_state["failed"].setdefault(ctx.sigungu_cd, {}).update(res.failed_dongs)
         for b in queried:
@@ -205,13 +206,13 @@ def render(ctx: Ctx) -> RegionResult | None:
 
     if not queried:
         st.caption("‘조회·판정’을 누르면 대장 조회와 판정을 한 번에 합니다.")
-        return None
+        return None, []
 
     st.checkbox(f"이 시군구에서 조회한 동 모두 보기 ({len(queried)}개 동)", value=True, key="show_all")
     res, view = current_view(ctx)
     if res is None or res.df.empty:
         st.info("판정할 건물이 없습니다.")
-        return res
+        return res, view
 
     s = res.stats
     cols = st.columns(5)
@@ -221,7 +222,29 @@ def render(ctx: Ctx) -> RegionResult | None:
     if ctx.test_mode:
         st.caption("시험용: 다른 지역 공고를 적용한 결과입니다.")
 
-    picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=status_labels(ctx.basis).get)
+    return res, view
+
+
+def focus_row(df: pd.DataFrame, rows: list[int]) -> bool:
+    """표에서 고른 행의 필지로 지도 선택·이동. 선택이 '바뀌었을 때'만 덮어쓴다(표 선택은 남아 있으므로, 핀 클릭이 우선)."""
+    ss = st.session_state
+    key = None
+    if rows:
+        r = df.iloc[rows[0]]
+        key = r["parcel_key"] if "parcel_key" in df else geocode.parcel_key(r)
+    if key == ss.get("map_table_sel"):
+        return False
+    ss["map_table_sel"] = key
+    if key is None or key == ss.get("map_pick"):
+        return False
+    ss["map_pick"] = ss["map_focus"] = key
+    return True
+
+
+def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
+    """상태 필터(지도 핀에도 같이 적용)와 후보 표 하나, 경고, 내보내기."""
+    picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=status_labels(ctx.basis).get,
+                            key="status-filter")
     df = res.df[res.df["status"].isin(picked)].reset_index(drop=True)
     table = result_table(df)
     event = st.dataframe(
@@ -232,9 +255,9 @@ def render(ctx: Ctx) -> RegionResult | None:
         selection_mode="single-row",
         key=f"table-{ctx.sigungu_cd}",
     )
-    rows = event.selection.rows if event and event.selection else []
-    if rows:
-        detail_panel(df.iloc[rows[0]])
+    st.caption("행을 고르면 지도가 그 건물로 옮겨 가고, 지도 오른쪽에 상세가 나옵니다.")
+    if focus_row(df, event.selection.rows if event and event.selection else []):
+        st.rerun()  # 지도는 위에 이미 그려졌으므로, 그 건물로 옮기려면 한 번 더 그린다
 
     with st.expander("분류하지 못한 구조·용도, 조회 실패한 동, 경고"):
         st.write("분류하지 못한 구조(대장 값: 건수)", dict(res.unmapped_structures) or "없음")
@@ -274,4 +297,3 @@ def render(ctx: Ctx) -> RegionResult | None:
         mime="text/csv",
         on_click="ignore",
     )
-    return res

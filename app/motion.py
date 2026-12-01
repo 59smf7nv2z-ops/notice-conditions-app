@@ -126,7 +126,7 @@ def view(name: str, scope: str = "stage"):
 
 def step_bar(view_name: str, nav: dict | None = None) -> None:
     """① 지역·공고 조건 → ② 후보 목록·지도 → ③ 안내문. nav={단계 번호: 누르면 부를 함수}, 없는 단계는 꺼 둔다.
-    단계 번호가 바뀔 때만 다시 채워진다(② 안에서 지역 일괄 대조 ↔ 지도는 그대로)."""
+    단계 번호가 바뀔 때만 다시 채워진다."""
     cur = STEP_OF.get(view_name, 1)
     d, n = _track("steps", cur, rank=int)
     nav = nav or {}

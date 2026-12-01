@@ -1,7 +1,7 @@
 """처음 화면: 지역 선택(도 → 시·군 → 구·군 → 읍·면·동, 이름 검색) | 공고문 직접 올리기.
 
 지역(구·군)을 고르고 '공고·조례 검색'을 누르면 조례(소규모 노후건축물 점검 대상 규모)를 보여 주고, 공고를 찾아 조건을 추출·합성한다.
-'후보 건물 찾기'를 누르면 작업 화면(② 지역 일괄 대조)으로 넘어간다.
+'후보 건물 찾기'를 누르면 작업 화면(② 후보 목록·지도)으로 넘어간다.
 """
 
 from __future__ import annotations
@@ -323,7 +323,7 @@ def render() -> None:
     _saved_notice_shortcut()
     ss = st.session_state
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
-    nav = {2: lambda: ss.update(stage="work", screen=ss.get("sub", "region")),
+    nav = {2: lambda: ss.update(stage="work", screen="region"),
            3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None
     motion.step_bar("home", nav=nav)
     mode = choice_buttons()

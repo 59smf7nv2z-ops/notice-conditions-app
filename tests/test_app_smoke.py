@@ -236,10 +236,8 @@ def test_letters_and_map_sections_use_session_result(fakes):
     assert any("문자용 CSV" in d.label for d in at.download_button)
     assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
-    assert at.segmented_control[0].value == "region"
-    at.segmented_control[0].set_value("map").run()
-    assert not at.exception
-    assert any("지도 좌표 가져오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
+    assert not at.exception and not at.segmented_control  # ②는 후보 목록과 지도가 한 화면
+    assert any("지도 좌표 불러오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
     assert fakes == ["10100"]
 
 
@@ -287,8 +285,7 @@ def test_letters_edit_template(fakes):
 
 def test_work_sections_have_no_notice_tab(fakes):
     at = open_work()
-    assert at.segmented_control[0].options == ["지역 일괄 대조", "지도"]
-    assert at.segmented_control[0].value == "region"
+    assert not at.segmented_control  # '지역 일괄 대조 | 지도' 나누기 없음(한 화면)
     assert at.button(key="step-2-cur").proto.type == "primary" and not at.button(key="step-3").disabled
 
 
