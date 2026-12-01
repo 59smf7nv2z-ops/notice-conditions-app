@@ -1,6 +1,6 @@
 """LLM 사용량 기록: data/logs/llm_usage.csv
 
-남기는 것: 시각, 공급자, 모델, 작업(analyze/classify/extract/template), 입력·출력 토큰, 캐시 읽기·쓰기 토큰,
+남기는 것: 시각, 공급자, 모델, 작업(analyze/classify/extract/template/report), 입력·출력 토큰, 캐시 읽기·쓰기 토큰,
 재시도 수, 문서 해시, 비고(상위 모델 폴백 사유). 폴백하면 모델별로 한 줄씩 남긴다.
 본문·주소·파일명은 남기지 않는다.
 """
@@ -19,7 +19,7 @@ FIELDS = [
     "timestamp", "provider", "model", "task", "input_tokens", "output_tokens",
     "cache_read_tokens", "cache_write_tokens", "retries", "doc_hash", "note",
 ]
-TASKS = ("analyze", "classify", "extract", "template")
+TASKS = ("analyze", "classify", "extract", "template", "report")
 
 
 def log_path() -> Path:

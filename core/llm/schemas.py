@@ -113,3 +113,15 @@ AnalyzeOut = create_model(
     has_repair_section=(bool, ...),
     **{k: (f.annotation, ...) for k, f in ExtractOut.model_fields.items()},
 )
+
+
+class BlockFill(BaseModel):
+    """보고서 틀의 블록 하나에 채울 내용. 표는 rows(틀과 같은 행·열 수), 제목·문단은 text."""
+
+    i: int  # 틀 블록 번호(0부터)
+    text: str
+    rows: list[list[str]]
+
+
+class ReportPlanOut(BaseModel):
+    blocks: list[BlockFill]

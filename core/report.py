@@ -1,11 +1,14 @@
 """상급자 보고용 Word(.docx) 보고서. 메모리에서만 만든다(디스크에 저장하지 않는다).
 
-숫자는 판정 결과와 담당자가 고른 대상에서 그대로 센다. AI는 쓰지 않는다.
+- build: 틀 없이 기본 보고서. 숫자는 판정 결과와 담당자가 고른 대상에서 그대로 센다. AI는 쓰지 않는다.
+- 보고서 틀: facts(LLM에 보내는 집계, 주소·PK 없음) → plan_llm(틀 블록별 내용, 모양 검증) → render_docx(순수, 틀 순서·표 크기 그대로).
 """
 
 from __future__ import annotations
 
+import copy
 import io
+import json
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
@@ -17,7 +20,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
-from core import letters, targets
+from core import doc_parse, letters, targets
 from core.conditions import NoticeConditions
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, basis_for, label_of, status_labels
 from core.export import _condition_rows
@@ -138,15 +141,21 @@ def _clean(text: str) -> str:
     return "".join(c for c in text if c in "\n\t" or ord(c) >= 32)
 
 
-def build(s: ReportInput) -> bytes:
+def _new_doc():
+    """A4, 여백, 한글 글꼴을 맞춘 빈 문서."""
     doc = Document()
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Mm(210), Mm(297)
     sec.left_margin = sec.right_margin = Mm(20)
     sec.top_margin = sec.bottom_margin = Mm(18)
-    for name in ("Normal", "Title", "Heading 1", "List Bullet"):
+    for name in ("Normal", "Title", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "List Bullet"):
         _font(doc.styles[name])
     doc.styles["Normal"].font.size = Pt(10)
+    return doc
+
+
+def build(s: ReportInput) -> bytes:
+    doc = _new_doc()
 
     doc.styles["Title"].font.size = Pt(18)
     title = doc.add_heading(_clean(s.title), 0)
@@ -234,7 +243,7 @@ def build(s: ReportInput) -> bytes:
 
     doc.add_page_break()
     doc.add_heading("붙임 1. 안내문 문구(틀)", 1)
-    doc.add_paragraph("{ } 부분은 발송 파일에서 건물·공고 값으로 바뀝니다.")
+    doc.add_paragraph("{{ }} 부분은 발송 파일에서 건물·공고 값으로 바뀝니다.")
     for method, text in s.templates.items():
         p = doc.add_paragraph()
         p.add_run(targets.METHOD_LABEL[method]).bold = True
@@ -259,4 +268,102 @@ def build(s: ReportInput) -> bytes:
 
     buf = io.BytesIO()
     doc.save(buf)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------- 보고서 틀(LLM 작성 → 순수 docx)
+
+
+def facts(s: ReportInput) -> dict:
+    """LLM에 보내는 집계. 개별 건물(주소·대장PK)은 넣지 않는다."""
+    labels = status_labels(basis_for(s.notice))
+    counts = s.all_df["status"].value_counts().to_dict()
+    n, o = s.notice, s.ordinance
+    dong: dict[str, dict] = {}
+    if "bjdongCd" in s.all_df.columns:
+        codes = targets.column(s.all_df, "bjdongCd")
+        chosen = targets.column(s.chosen, "bjdongCd").value_counts().to_dict()
+        for code in sorted(codes.unique()):
+            st_ = s.all_df.loc[codes == code, "status"]
+            dong[s.dong_names.get(code, code)] = {"조회": len(st_), labels[CANDIDATE]: int((st_ == CANDIDATE).sum()),
+                                                  "확인필요": int((st_ == NEEDS_CHECK).sum()), "발송 대상": chosen.get(code, 0)}
+    reasons = Counter(c for row in s.all_df.loc[s.all_df["status"] == NEEDS_CHECK, "check_reasons"] for c in (row or []))
+    return {
+        "지역": s.region,
+        "판정 기준일": s.eval_date.isoformat(),
+        "판정 근거": "공고" if n else ("조례" if o else "법정 기준(사용승인 후 30년)"),
+        "공고": {"사업명": n.program_name or n.notice_id, "접수기간": f"{n.apply_start or '?'} ~ {n.apply_end or '?'}",
+                "검수": "검수 완료" if n.reviewed else "미검수"} if n else None,
+        "조례": o.ordinance_name if o else None,
+        "합계": len(s.all_df),
+        "상태별 건수": {label: int(counts.get(code, 0)) for code, label in labels.items()},
+        "확인필요 사유": {REASON_TEXT.get(c, c): v for c, v in reasons.most_common()},
+        "좁히기 조건": s.filters,
+        "조건 적용 건수": s.filtered,
+        "발송 대상": {"합계": len(s.chosen), "문자": len(s.by_method.get(targets.SMS, [])),
+                   "이메일": len(s.by_method.get(targets.EMAIL, []))},
+        "읍·면·동별": dong,
+        "유의사항": cautions(s),
+    }
+
+
+def plan_llm(doc: doc_parse.Doc, facts_: dict, direction: str, provider) -> tuple[doc_parse.Doc, list[str], bool]:
+    """틀 블록마다 채울 내용을 LLM에 받는다. 반환: (채운 문서, 경고, 실제 LLM 사용 여부).
+
+    틀에 없는 블록은 버리고, 표는 행·열 수가 틀과 같을 때만 쓴다(아니면 틀 원문). 실패하면 틀 그대로.
+    """
+    from core.llm import prompts, usage_log
+    from core.llm.base import LLMError, Part, doc_hash
+    from core.llm.schemas import ReportPlanOut
+
+    blocks = [{"i": i, "kind": b.kind, **({"rows": b.rows} if b.kind == "table" else {"text": b.text})}
+              for i, b in enumerate(doc.blocks)]
+    prompt = "\n".join([
+        "집계(JSON):", json.dumps(facts_, ensure_ascii=False),
+        "담당자가 적은 작성 방향:", direction.strip() or "(없음)",
+        prompts.REPORT_BLOCKS_MARK + json.dumps(blocks, ensure_ascii=False),
+    ])
+    part = Part.of_text(prompt)
+    try:
+        out, usage = provider.generate_json(prompts.REPORT_SYSTEM, [part], ReportPlanOut)
+    except LLMError as e:
+        return doc, [f"AI 작성 실패({e}). 틀 원문을 그대로 둡니다."], False
+    used = getattr(provider, "name", "") != "mock"
+    if used:
+        usage_log.record(usage, "report", doc_hash([part]))
+    new, warnings = copy.deepcopy(doc.blocks), []
+    for f in out.blocks:
+        if not 0 <= f.i < len(new):
+            warnings.append(f"AI가 틀에 없는 블록({f.i})을 썼습니다. 버립니다.")
+            continue
+        b = new[f.i]
+        if b.kind == "table":
+            if len(f.rows) == len(b.rows) and all(len(x) == len(y) for x, y in zip(f.rows, b.rows)):
+                b.rows = [[str(c) for c in r] for r in f.rows]
+            else:
+                warnings.append(f"{f.i + 1}번째 블록(표): 행·열 수가 틀과 달라 틀 원문을 둡니다.")
+        elif f.text.strip():
+            b.text = f.text.strip()
+    return doc_parse.Doc(new, list(doc.warnings)), warnings, used
+
+
+def render_docx(doc: doc_parse.Doc, title: str) -> bytes:
+    """틀 순서대로 제목·문단·표(같은 행·열)를 그린다. LLM을 부르지 않는다."""
+    d = _new_doc()
+    d.styles["Title"].font.size = Pt(18)
+    d.add_heading(_clean(title), 0).alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for b in doc.blocks:
+        if b.kind == "heading":
+            d.add_heading(_clean(b.text), min(max(b.level, 1), 4))
+        elif b.kind == "para":
+            d.add_paragraph(_clean(b.text))
+        elif b.rows:
+            cols = max(len(r) for r in b.rows)
+            t = d.add_table(rows=len(b.rows), cols=cols)
+            t.style = "Table Grid"
+            for r, values in zip(t.rows, b.rows):
+                for cell, v in zip(r.cells, values + [""] * (cols - len(values))):
+                    cell.text = _clean(str(v))
+    buf = io.BytesIO()
+    d.save(buf)
     return buf.getvalue()

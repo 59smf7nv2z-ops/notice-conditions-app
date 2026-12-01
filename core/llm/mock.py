@@ -13,6 +13,7 @@ from core.llm.schemas import (
     ExtractOut,
     IntField,
     ListField,
+    ReportPlanOut,
     StrField,
 )
 
@@ -56,6 +57,25 @@ def sample_extract() -> ExtractOut:
     )
 
 
+def sample_report(parts: list[Part]) -> ReportPlanOut:
+    """틀 블록을 그대로 따라 '[샘플]'을 붙인 결과(표는 머리행만 두고 값 칸에)."""
+    import json
+
+    from core.llm.prompts import REPORT_BLOCKS_MARK
+    from core.llm.schemas import BlockFill
+
+    text = next((p.text for p in parts if p.text and REPORT_BLOCKS_MARK in p.text), "")
+    blocks = json.loads(text.split(REPORT_BLOCKS_MARK, 1)[1]) if text else []
+    out = []
+    for b in blocks:
+        if b["kind"] == "table":
+            rows = [b["rows"][0]] + [[f"[샘플] {c}".strip() for c in r] for r in b["rows"][1:]] if b["rows"] else []
+            out.append(BlockFill(i=b["i"], text="", rows=rows))
+        elif b["kind"] == "para":
+            out.append(BlockFill(i=b["i"], text=f"[샘플] {b['text']}", rows=[]))
+    return ReportPlanOut(blocks=out)
+
+
 class MockProvider:
     name = "mock"
 
@@ -74,6 +94,8 @@ class MockProvider:
             return sample_extract(), usage
         if schema is AnalyzeOut:
             return AnalyzeOut(business_type="APPLY_INSPECTION", business_evidence=None, has_repair_section=False, **sample_extract().model_dump()), usage
+        if schema is ReportPlanOut:
+            return sample_report(parts), usage
         raise NotImplementedError(f"MockProvider: {schema.__name__} 샘플 없음")
 
     def generate_text(self, system: str, prompt: str) -> tuple[str, Usage]:
