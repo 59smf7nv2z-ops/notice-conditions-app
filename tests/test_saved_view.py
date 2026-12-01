@@ -38,7 +38,7 @@ def test_load_saved_notice_goes_to_buildings(fakes, member):
     at = home_as(member)
     at.button(key=f"sv-load-{sid}").click().run()
     assert not at.exception and at.session_state["stage"] == "work"
-    assert at.session_state["notice-11110-False"] == "jongno" and at.session_state["region"]["all"] is True
+    assert at.session_state["notice-11110-False"] == "jongno" and at.session_state["region"]["dongs"] == []
 
 
 def test_edit_and_delete_saved_notice(fakes, member):

@@ -1,6 +1,6 @@
 """세션 상태와 화면 공통 맥락.
 
-단건 조회용 대장 저장은 core/building_cache.py가 맡는다.
+대장 원본은 core/store/cache.py가 서버 DB에 저장한다(동 단위, '대장 다시 조회'로 갱신).
 
 판정 결과는 st.session_state에만 둔다(대장 원본은 core/store/cache.py가 서버 DB에도 저장). @st.cache_data는 서버 프로세스에 남아
 다른 사용자 세션과 공유되므로 대장 데이터에는 쓰지 않는다. 새로고침·세션 종료 시 사라지는 것이 정상이다.

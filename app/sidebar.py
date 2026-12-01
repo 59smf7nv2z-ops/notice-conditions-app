@@ -83,7 +83,7 @@ def _name(code: str) -> str:
 
 
 def apply_region(codes: list[str], label: str = "", current: str | None = None) -> str:
-    """공고 지역을 지역 선택(도·시·구, 읍·면·동 전체)에 적용한다. 다음에 그려지는 선택 위젯에 반영된다.
+    """공고 지역을 지역 선택(도·시·구)에 적용한다. 읍·면·동은 고르지 않는다(사용자가 직접 고른다).
 
     일반구를 둔 시(예: 수원시 4개 구)는 첫 구를 열고 나머지 구 이름을 안내한다.
     current(지금 고른 시군구)가 공고 지역에 있으면 그 구를 연다. 반환: 화면 안내문.
@@ -93,10 +93,10 @@ def apply_region(codes: list[str], label: str = "", current: str | None = None) 
         return ""
     if current in codes:
         codes = [current] + [c for c in codes if c != current]
-    region_picker.select(codes[0], all_dongs=True)
+    region_picker.select(codes[0])
     st.session_state["notice_region_codes"] = codes  # 목록에 '공고 지역' 표시용
     names = [_name(c) for c in codes]
-    head = f"공고 지역({label or names[0]})을 지역 선택에 적용했습니다: {names[0]} · 읍·면·동 전체."
+    head = f"공고 지역({label or names[0]})을 지역 선택에 적용했습니다: {names[0]}. 읍·면·동을 고르세요."
     if len(codes) > 1:
         rest = [n.rsplit(" ", 1)[-1] for n in names[1:6]]
         head += f" 같은 공고 지역의 나머지 {len(codes) - 1}곳({', '.join(rest)}" + (" 등" if len(codes) > 6 else "") + ")은 구·군에서 바꿔 고르세요."

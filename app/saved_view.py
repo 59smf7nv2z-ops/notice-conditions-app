@@ -29,7 +29,7 @@ def _group(sgg: str) -> tuple[str, str]:
 
 def _research(sgg: str) -> None:
     """그 지역을 고르고 새 공고를 찾는다(저장한 공고가 있어도 검색한다)."""
-    region_picker.select(sgg, all_dongs=True)
+    region_picker.select(sgg)
     st.session_state["home_mode"] = "region"
     tab_hunt.search(sgg, regions.name_of(sgg) or sgg, date.today(), ordinances.get_ordinance(sgg) is not None,
                     refresh=True, skip_reviewed=True)

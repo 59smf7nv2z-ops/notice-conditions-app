@@ -368,7 +368,7 @@ def test_home_auto_hunt_extracts_and_applies(fakes, member, wheels, monkeypatch)
     assert seen == ["11110"]
     top = " ".join(x.value for x in at.success) + " ".join(x.value for x in at.warning)
     assert url in top
-    assert at.checkbox(key="home-all-11110").value is True  # 공고 지역 → 동 전체
+    assert at.checkbox(key="home-all-11110").value is False  # 공고 지역을 적용해도 동은 직접 고른다
     assert any("추출한 공고 조건" in m.value for m in at.markdown)
     assert at.button(key="home-start").disabled is True  # ② 검수 전에는 ③ 후보 건물 찾기 잠김
     assert any("② 조건 검수" in m.value for m in at.markdown)
@@ -377,6 +377,8 @@ def test_home_auto_hunt_extracts_and_applies(fakes, member, wheels, monkeypatch)
     from core.store import saved
 
     assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["auto-notice"]  # 계정에 저장
+    assert at.button(key="home-start").disabled is True  # 동을 아직 안 골랐다
+    at.checkbox(key="home-all-11110").check().run()
     assert at.button(key="home-start").disabled is False
     at.button(key="home-start").click().run()
     assert not at.exception

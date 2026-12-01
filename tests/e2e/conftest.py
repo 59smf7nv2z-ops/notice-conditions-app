@@ -28,7 +28,6 @@ def app_server(tmp_path_factory):
     env = os.environ | {
         "APP_DATA_DIR": str(data), "APP_DB_PATH": str(data / "app.db"), "APP_CACHE_DIR": str(data / "cache"),
         "APP_NOTICES_DIR": str(data / "notices"),
-        "BUILDING_CACHE_DB": str(data / "building_cache.db"),  # 로컬에 쌓인 단건 조회 캐시(실주소)를 읽지 않게
         "LLM_PROVIDER": "mock", "APP_SECRET": "e2e-secret", "APP_ID": "", "APP_PASSWORD": "",
         "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
     }

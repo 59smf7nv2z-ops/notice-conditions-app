@@ -35,8 +35,8 @@ def _go(section: str) -> None:
 
 
 def _go_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None = None) -> None:
-    """저장된 공고(·건물 목록)로 검색·검수 없이 건물 조회 화면으로 간다. dongs가 없으면 읍·면·동 전체."""
-    region_picker.select(sgg, all_dongs=not dongs, dongs=dongs)
+    """저장된 공고(·건물 목록)로 검색·검수 없이 건물 조회 화면으로 간다. 읍·면·동은 건물 목록에 있던 것만(없으면 직접 고른다)."""
+    region_picker.select(sgg, dongs=dongs)
     if notice_id:
         st.session_state["pending_notice"] = ([sgg], notice_id)
     _go("region")

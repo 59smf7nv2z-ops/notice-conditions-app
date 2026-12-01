@@ -22,7 +22,7 @@
 | `core/geocode.py`, `core/boundaries.py` | 브이월드 지오코더 2.0(필지당 1회, 지번→도로명), 2D 데이터 행정경계. 세션 캐시만 |
 | `core/pipeline.py` | 여러 법정동 조회 → 메모리에서 판정. 조회한 동은 재조회 없이 재판정 |
 | `core/export.py`, `core/letters.py` | Excel·CSV, 안내문(내장 틀 3종 + 검증, docx). 모두 메모리에서 생성 |
-| `core/building_api.py` | 건축물대장 표제부(getBrTitleInfo) 법정동 단위 일괄 조회. 조회 자체는 메모리에서 처리(단건 조회용 저장은 `core/building_cache.py`) |
+| `core/building_api.py` | 건축물대장 표제부(getBrTitleInfo) 법정동 단위 일괄 조회. 조회 결과는 `core/store/cache.py`가 동 단위로 서버 DB에 저장('대장 다시 조회'로 갱신) |
 | `core/regions.py` | 법정동코드: 시도·시군구(일반구는 구 단위)·법정동(리 포함) 목록, 조례 지역 매핑 |
 | `core/conditions.py` | 공고 조건표 스키마 `NoticeConditions`, 접수 마감 판정 |
 | `core/ordinances.py` | 조례 조건표 `OrdinanceConditions` 로더, 시군구코드 매핑 |

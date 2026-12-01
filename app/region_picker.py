@@ -50,6 +50,8 @@ def state() -> dict:
 def select(sigungu_cd: str | None, all_dongs: bool = False, dongs: list[str] | None = None) -> None:
     """지역을 밖에서 정한다(공고 지역 적용·검색 결과). 다음에 그려지는 선택 위젯이 이 값으로 바뀐다."""
     s = state()
+    if (s["sgg"], s["all"], list(s["dongs"])) == (sigungu_cd, all_dongs, list(dongs or [])):
+        return  # 같은 선택이면 버전을 올리지 않는다(올리면 바로 다음 클릭이 보관한 값으로 덮인다)
     s.update(sgg=sigungu_cd, all=all_dongs, dongs=list(dongs or []), v=s["v"] + 1)
 
 

@@ -30,7 +30,7 @@ tests/fixtures/cheongun_title.json
 # graphify 지식 그래프 결과물(로컬 분석용)
 graphify-out/
 
-# 건물 캐시 DB(앱 실행 중 생김, 실주소가 쌓임)
+# 예전 단건 조회 캐시(기능 삭제됨, 로컬에 남은 파일이 올라가지 않게)
 data/building_cache.db
 
 # 앱 DB·올린 파일(계정·사용량·저장 내역, 실주소가 쌓임)
