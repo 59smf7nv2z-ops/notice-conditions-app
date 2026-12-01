@@ -247,3 +247,17 @@ CREATE INDEX idx_lists_account ON saved_building_lists(account_id, sigungu_cd);
   ```
 - E2E: `.venv/bin/python -m pytest -m e2e tests/e2e -q`(Chromium headless, 임시 `APP_DATA_DIR`).
 - UI 점검: `impeccable detect app/`. 화면 확인은 짧게 하고, 최종 확인은 사용자가 한다.
+
+## 진행 상황 (2026-12-02, 로컬만·푸시 없음)
+
+| Phase | 상태 | 세부 계획 |
+|---|---|---|
+| 1 저장소·인증·사용량 | 완료 | `2026-12-01-phase1-storage-auth.md` |
+| 2 공고 검색·저장 내역 | 완료 | `2026-12-01-phase2-search-saved.md` |
+| 3 후보 목록·지도 | 완료(경계 파일 241곳 14.5MiB) | `2026-12-01-phase3-candidates-map.md` |
+| 4 안내문·상급자 보고서 | 완료 | `2026-12-02-phase4-letters-report.md` |
+| 5 전 구간 E2E·로컬 점검 | 완료 | `2026-12-02-phase5-e2e-journey.md` |
+
+남은 일(다음 단계):
+- 국내 서버 이전과 배포: Docker 이미지 빌드(이 맥에는 Docker 없음), 배포 도메인을 NCP 웹 서비스 URL에 등록, 원격 푸시.
+- 실제 HWP 보고서 틀 견본으로 확인(`tests/fixtures/report_template.hwp`), 실제 LLM으로 보고서 틀 채우기 확인(`-m live`).

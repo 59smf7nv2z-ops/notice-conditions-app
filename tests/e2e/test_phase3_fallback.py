@@ -20,10 +20,17 @@ def test_fallback_draws_with_legend_clear_of_scale(page: Page, harness):  # noqa
     assert not overlap
     assert frame.locator("svg[viewBox='0 0 30 40']").count() > 0 or frame.locator(".marker-cluster").count() > 0
     # 휠 한 칸: 줌이 0.25 단위로 움직인다(정수 단계로 튀지 않음)
-    z0 = frame.locator(".leaflet-container").evaluate("el => { for (const k in window) { const v = window[k]; if (v && v._leaflet_id && v.getZoom) return v.getZoom(); } return null; }")
+    zoom = lambda: frame.locator(".leaflet-container").evaluate(  # noqa: E731
+        "el => { for (const k in window) { const v = window[k]; if (v && v._leaflet_id && v.getZoom) return v.getZoom(); } return null; }")
+    page.wait_for_timeout(1000)  # fit_bounds 애니메이션이 끝난 뒤의 줌을 기준으로
+    z0 = zoom()
     box = frame.locator(".leaflet-container").bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    page.mouse.wheel(0, -100)
-    page.wait_for_timeout(800)
-    z1 = frame.locator(".leaflet-container").evaluate("el => { for (const k in window) { const v = window[k]; if (v && v._leaflet_id && v.getZoom) return v.getZoom(); } return null; }")
+    z1 = z0
+    for _ in range(5):  # 지도가 막 그려진 직후의 휠은 무시될 수 있다 → 줌이 바뀔 때까지 한 칸씩
+        page.mouse.wheel(0, -100)
+        page.wait_for_timeout(600)
+        z1 = zoom()
+        if z1 != z0:
+            break
     assert z0 is not None and 0 < z1 - z0 <= 1 and round((z1 - z0) * 4) == (z1 - z0) * 4

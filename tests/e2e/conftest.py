@@ -14,8 +14,11 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import expect
 
 ROOT = Path(__file__).resolve().parents[2]
+# 전체 E2E를 한꺼번에 돌리면 서버가 느려 기본 5초 기다림으로는 가끔 모자란다 → 모든 expect 기본 30초
+expect.set_options(timeout=30_000)
 
 
 def _free_port() -> int:

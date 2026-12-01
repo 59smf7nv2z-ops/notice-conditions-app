@@ -153,7 +153,9 @@ def test_j6_letters_output_matches_pure_function(journey_server, journey_page: P
     url, data = journey_server
     page = journey_page
     step(page, "3 안내문")
-    template = page.get_by_label(re.compile("문구 직접 수정")).first.input_value(timeout=WAIT)
+    box = page.get_by_label(re.compile("문구 직접 수정")).first
+    expect(box).to_have_value(re.compile(r"\S"), timeout=WAIT)  # 편집창이 채워진 뒤에 읽는다
+    template = box.input_value()
     click(page.get_by_text(re.compile("대상과 문구를 확인했습니다")))
     with page.expect_download(timeout=WAIT) as dl:
         page.get_by_role("button", name=re.compile("문자용 CSV")).click(timeout=WAIT)

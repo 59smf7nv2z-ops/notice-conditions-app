@@ -9,7 +9,7 @@ from playwright.sync_api import Page, expect
 
 from core import building_api
 from core.store import cache
-from tests.e2e.helpers import WAIT, pick_region, server_db, start_guest, step
+from tests.e2e.helpers import WAIT, pick_region, server_db, settle, start_guest, step
 from tests.test_app_smoke import fake_items
 
 pytestmark = pytest.mark.e2e
@@ -35,7 +35,8 @@ def test_saved_first_flow(app_server, page: Page, tmp_path):
     doc.save(pdf)
 
     signup(page, url, "saveflow")
-    expect(page.get_by_text("저장한 공고·건물 목록이 아직 없습니다")).to_be_visible()
+    settle(page)
+    expect(page.get_by_text("저장한 공고·건물 목록이 아직 없습니다")).to_be_visible(timeout=WAIT)
     page.get_by_text("공고문 직접 올리기").first.click()
     page.locator('input[type="file"]').set_input_files(str(pdf))
     page.get_by_role("button", name="공고문에서 조건 추출").click(timeout=WAIT)   # 샘플 AI(외부 전송 없음)

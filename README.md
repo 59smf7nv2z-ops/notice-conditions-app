@@ -221,6 +221,13 @@ cp .env.example .env
 # 네이버 지도 E2E는 E2E_PORT(기본 8765)로 시험 페이지를 띄웁니다. 그 주소가 NCP 웹 서비스 URL에 없으면 건너뜁니다.
 ```
 
+- 전 구간 흐름 `tests/e2e/test_journey.py`(j1~j8): 가입·동의·로그인 → 게스트 카운터 → 같은 이름 지역 검색·휠 → 조례 폴백 → 좌표 불러오기(실제 네이버
+  Geocoding 약 4회)·네이버 지도(경계·핀·동 클릭) → 안내문 CSV가 순수 함수 출력과 같은지 → HWPX(·HWP) 보고서 → 단계 왕복.
+  `E2E_PORT`(8765)에 앱을 띄우므로 그 포트를 쓰는 앱을 끄고 돌립니다. 병렬 실행(`-n`)은 하지 않습니다. 앞 단계가 실패하면 뒤 단계는 건너뜁니다.
+- HWP 보고서 단계는 `tests/fixtures/report_template.hwp`(개인정보 없는 견본)가 있을 때만 돕니다(`tests/fixtures/README.md`).
+- 실제 LLM으로 보고서 틀 채우기 확인(비용 발생): `.venv/bin/python -m pytest -m live tests/test_report_template.py -k real_llm`
+- 로컬 완료 점검(LLM 고지·비밀값·환경변수 설명·Dockerfile): `tests/test_local_ready.py`(기본 실행에 포함)
+
 ## 조례 분류 초안 다시 만들기
 
 ```bash
