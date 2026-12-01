@@ -369,7 +369,8 @@ def search(query: str, limit: int = 30) -> list[RegionHit]:
 
     시군구가 동보다 앞, 낱말이 이름 끝과 꼭 맞을수록 앞.
     """
-    words = [w for w in re.split(r"\s+", (query or "").strip()) if w]
+    aliases = _search_aliases()
+    words = [x for w in re.split(r"\s+", (query or "").strip()) if w for x in aliases.get(w, [w])]
     if not words:
         return []
     hits = [h for h in _search_rows() if all(w in h.label for w in words)]
@@ -380,3 +381,41 @@ def search(query: str, limit: int = 30) -> list[RegionHit]:
         return (h.bjdong_cd is not None, not (tail == last or tail.startswith(last)), len(h.label))
 
     return sorted(hits, key=rank)[:limit]
+
+
+@lru_cache(maxsize=1)
+def _search_aliases() -> dict[str, list[str]]:
+    """옛 시·도 이름·줄임말 → 지금 이름 낱말. 지금 이름의 일부인 낱말('광주', '전남')은 바꾸지 않는다(경기도 광주시가 안 찾아지지 않게)."""
+    names = " ".join(h.label for h in _search_rows() if h.bjdong_cd is None)
+    return {k: v.split() for k, v in (SIDO_ALIASES | NOTICE_SIDO_ALIASES).items() if k not in names}
+
+
+def audit() -> list[str]:
+    """행정구역 마스터의 이상한 점(사람이 읽는 문장). 비어 있으면 문제없음."""
+    out: list[str] = []
+    sidos = list_sido()
+    for sido in sidos:
+        names = [n for _, n in list_sigungu(sido)]
+        if not names:
+            out.append(f"{sido}: 시·군·구가 없습니다")
+        for n in {sido, *names}:
+            if n != n.strip() or "  " in n or re.search(r"[^가-힣 ]", n):
+                out.append(f"{sido}: 이름에 공백·기호가 이상합니다 '{n}'")
+        dup = sorted({n for n in names if names.count(n) > 1})
+        if dup:
+            out.append(f"{sido}: 같은 이름이 두 번 이상 있습니다 {dup}")
+    for k, v in NOTICE_SIDO_ALIASES.items():
+        if v.split()[0] not in sidos:
+            out.append(f"옛 이름 '{k}'가 가리키는 '{v}'가 시·도 목록에 없습니다")
+    return out
+
+
+def warm() -> float:
+    """시·도·시·군·구 목록과 검색 색인을 미리 읽는다(프로세스에 한 번, lru_cache). 걸린 초."""
+    import time
+
+    t = time.perf_counter()
+    for sido in list_sido():
+        sigungu_tree(sido)
+    _search_aliases()
+    return time.perf_counter() - t

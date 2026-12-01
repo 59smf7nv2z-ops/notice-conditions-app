@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 import streamlit as st  # noqa: E402
 
 from app import account, guest, home, map_view, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
+from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
 
 SECTIONS = {"region": "지역 일괄 대조", "map": "지도"}  # ② 안의 두 화면. ③ 안내문은 위 단계 표시줄에서 간다
@@ -41,6 +42,7 @@ def _boot(db_file: str) -> bool:
     """DB 파일마다 한 번: 표 만들기, 예전 APP_ID 로그인을 계정으로 옮기기."""
     db.migrate()
     accounts.bootstrap_from_env()
+    regions.warm()  # 지역 목록·검색 색인을 미리 읽어 첫 선택이 느리지 않게
     return True
 
 
