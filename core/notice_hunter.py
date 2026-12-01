@@ -45,6 +45,7 @@ from core.store import cache as api_cache
 from core.store import usage
 
 USER_AGENT = "notice-conditions-bot/0.1 (+municipal building safety tool)"
+SOURCES = ("네이버 검색 API(웹문서·뉴스)", "보조금통합포털 지방보조사업")  # 화면에 적는 공고 검색 출처(실제로 부르는 것만)
 TIMEOUT = 15
 MAX_PAGE_BYTES = 3 * 1024 * 1024
 DAILY_LIMIT = 25_000
@@ -90,6 +91,7 @@ class Candidate:
     year: int | None = None  # 글의 연도(날짜·제목·주소에서)
     body: str = ""  # 본문을 이미 받은 후보(보조금 포털 상세). 있으면 주소를 열지 않는다
     region_codes: list[str] = field(default_factory=list)  # 적용 시군구를 이미 아는 후보(보조금 포털). AI가 읽은 지역 대신 쓴다
+    scope: str = "sigungu"  # 'sigungu' | 'sido'(시·군·구 공고가 없어 시·도 단위로 넓혀 찾은 글)
 
     @property
     def source_type(self) -> str:
@@ -225,6 +227,23 @@ def queries_for(target: SearchTarget, today: date) -> list[tuple[str, str, dict]
     ]
 
 
+def sido_target(region: str) -> SearchTarget:
+    """시·도 단위로 넓혀 찾을 때의 지역 이름('부산'). 제목·요약에 이 이름이 있어야 한다."""
+    full = (regions.name_of(region) if re.fullmatch(r"\d{5}", region) else region) or region
+    short = _short_sido(full.split()[0])
+    return SearchTarget(short, short)
+
+
+def queries_for_sido(target: SearchTarget, today: date) -> list[tuple[str, str, dict]]:
+    """시·군·구 공고가 없을 때 한 번만(웹문서 1회)."""
+    return [("web", f"{target.query_name} 소규모 노후건축물 안전점검 {today.year}", {})]
+
+
+def prev_year(c: Candidate, today: date) -> bool:
+    """전년도 글(참고용 배지)."""
+    return c.year == today.year - 1
+
+
 RELEVANT_RE = re.compile(r"노후\s*(건축물|건물)|소규모\s*건축물|건축물\s*(무료\s*)?안전\s*점검")
 NOISE_RE = re.compile(r"점검기관|점검단|후보자|매뉴얼|관리자\s*교육|간판|승강기|교량|재건축|재개발|정비사업|빈집|모아타운|어린이|놀이시설|결재|조례|자치법규|회의록|의회")
 APPLY_RE = re.compile(r"신청|모집|접수|공고|안내")
@@ -345,16 +364,20 @@ def score_candidates(cands: list[Candidate], target: SearchTarget, today: date) 
     return sorted(out, key=lambda c: (c.score, c.date or str(c.year or "")), reverse=True)
 
 
-def search_candidates(region_name: str, today: date, session: requests.Session | None = None, display: int = 20) -> tuple[list[Candidate], int]:
-    """region_name: 시군구코드(5자리) 또는 '대전광역시 중구' 같은 이름. 반환: (관련도순 후보, 호출 횟수)."""
+def search_candidates(region_name: str, today: date, session: requests.Session | None = None, display: int = 20,
+                      sido_only: bool = False) -> tuple[list[Candidate], int]:
+    """region_name: 시군구코드(5자리) 또는 '대전광역시 중구' 같은 이름. 반환: (관련도순 후보, 호출 횟수).
+
+    sido_only: 시·도 단위로 넓혀 한 번 더 찾는다(시·군·구 후보가 없을 때). 받은 글은 scope='sido'.
+    """
     cfg = naver_config()
     session = session or requests.Session()
     headers = {cfg["id_header"]: cfg["id"], cfg["secret_header"]: cfg["secret"]}
-    target = search_target(region_name)
+    target = sido_target(region_name) if sido_only else search_target(region_name)
     seen: dict[str, Candidate] = {}
     calls = 0
     urls = {"news": cfg["news_url"], "web": cfg["web_url"]}
-    for kind, q, extra in queries_for(target, today):
+    for kind, q, extra in (queries_for_sido if sido_only else queries_for)(target, today):
         url = urls[kind]
         if not url:
             continue  # 웹문서 엔드포인트가 설정되지 않음
@@ -383,7 +406,10 @@ def search_candidates(region_name: str, today: date, session: requests.Session |
             raise HunterError("네이버 검색 응답을 읽지 못했습니다(JSON 아님).") from e
         for c in parse_naver(payload, kind):
             seen.setdefault(c.url, c)
-    return score_candidates(list(seen.values()), target, today), calls
+    out = score_candidates(list(seen.values()), target, today)
+    for c in out if sido_only else []:
+        c.scope = "sido"
+    return out, calls
 
 
 # ---------------------------------------------------------------- 보조금통합포털(보탬e) 지방보조사업
@@ -614,6 +640,14 @@ def extract_from_candidate(cand: Candidate, provider: LLMProvider, session: requ
     return page, c, r
 
 
+def _region_named(sigungu_cd: str, text: str) -> bool:
+    """AI가 지자체를 특정하지 못한 글을 받아도 되는지. 동명 구('중구' 등)면 본문에 그 시·도 이름(정식·약칭)이 있어야 한다."""
+    toks = (regions.name_of(sigungu_cd) or "").split()
+    if len(toks) < 2 or _name_counts().get(toks[1], 1) <= 1:
+        return True
+    return toks[0] in text or _short_sido(toks[0]) in text
+
+
 @dataclass
 class SourceResult:
     """글 하나의 처리 결과."""
@@ -694,6 +728,8 @@ def process_source(
         r.status, r.reason = "other_type", f"'{BUSINESS_TYPE_LABEL[r.classify.business_type]}' 글이라 조건을 뽑지 않았습니다"
     elif sigungu_cd and r.extract.notice.sigungu_codes and sigungu_cd not in r.extract.notice.sigungu_codes:
         r.status, r.reason = "region_mismatch", f"다른 지역 글입니다({r.extract.notice.local_gov or '?'})"
+    elif sigungu_cd and not r.extract.notice.sigungu_codes and not _region_named(sigungu_cd, r.page.text):
+        r.status, r.reason = "region_mismatch", "지자체를 특정할 수 없습니다(같은 이름의 구가 여러 곳이고 본문에 시·도 이름이 없음)"
     else:
         r.status = "used"
     return r
@@ -754,12 +790,15 @@ def hunt(
     hit = None if refresh else api_cache.get("hunt", key)
     if hit:
         d = json.loads(hit[0])
-        cands, calls, note, n_bojo = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"]
+        cands, calls, note, n_bojo, widened = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"], d.get("widened", False)
         saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 검색'을 누르세요."
     else:
-        cands, calls, note, n_bojo = _search(region, today, session)
+        cands, calls, note, n_bojo, widened = _search(region, today, session)
         if not note:  # 네이버 미설정·포털 실패가 없을 때만 저장(다음에 다시 찾게)
-            api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo}, ensure_ascii=False))
+            api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo, "widened": widened},
+                                                  ensure_ascii=False))
+    if widened:
+        saved = " 시·군·구 공고가 없어 시·도 단위로 넓혀 찾았습니다." + saved
     if not cands:
         return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance) + saved)
     res = HuntResult("search", candidates=cands, calls=calls,
@@ -773,8 +812,11 @@ def hunt(
     return res
 
 
-def _search(region: str, today: date, session: requests.Session | None) -> tuple[list[Candidate], int, str, int]:
-    """네이버 + 보조금 포털. (관련도순 후보, 네이버 호출 수, 실패 안내, 포털 후보 수). 실패 안내가 있으면 저장하지 않는다."""
+def _search(region: str, today: date, session: requests.Session | None) -> tuple[list[Candidate], int, str, int, bool]:
+    """네이버 + 보조금 포털. (관련도순 후보, 네이버 호출 수, 실패 안내, 포털 후보 수, 시·도로 넓혔는지).
+
+    시·군·구 후보가 하나도 없으면 시·도 단위로 한 번 더 찾는다(세종처럼 시·도가 곧 지역이면 넓히지 않음). 실패 안내가 있으면 저장하지 않는다.
+    """
     cands, calls, note = [], 0, ""
     try:
         cands, calls = search_candidates(region, today, session)
@@ -784,7 +826,12 @@ def _search(region: str, today: date, session: requests.Session | None) -> tuple
         bojo = bojo_candidates(region, today, session)
     except (HunterError, requests.RequestException) as e:
         bojo, note = [], note + f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
-    return sorted(cands + bojo, key=lambda c: c.score, reverse=True), calls, note, len(bojo)  # 같은 점수는 네이버 글이 앞
+    widened = False
+    toks = ((regions.name_of(region) if re.fullmatch(r"\d{5}", region) else region) or "").split()
+    if not cands and not bojo and not note and len(toks) > 1:
+        cands, more = search_candidates(region, today, session, sido_only=True)
+        calls, widened = calls + more, True
+    return sorted(cands + bojo, key=lambda c: c.score, reverse=True), calls, note, len(bojo), widened  # 같은 점수는 네이버 글이 앞
 
 
 def _fallback(has_ordinance: bool) -> str:

@@ -149,6 +149,11 @@ class NoticeConditions(BaseModel):
             return "UNKNOWN", f"접수 시작({start})만 있고 종료일을 확인할 수 없습니다. 마감 여부를 원문에서 확인하세요."
         return "OPEN", f"접수 중입니다({start or '?'} ~ {end})."
 
+    def is_prev_year(self, today: date) -> bool:
+        """지난해 이전 회차 공고(전년도 참고용)."""
+        y = str(self.year or "")[:4]
+        return y.isdigit() and int(y) < today.year
+
     def summary(self) -> str:
         """판정 조건 한 줄: '사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택, …'. 조건이 없으면 ''."""
         conds = []

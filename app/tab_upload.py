@@ -106,6 +106,7 @@ def editor(draft: dict) -> None:
     n: NoticeConditions = draft["notice"]
     st.markdown(
         f"**추출 결과** · {draft['provider']} · :orange-badge[미검수]"
+        + (" :orange-badge[전년도 참고용]" if n.is_prev_year(date.today()) else "")
         + (f" · {draft['usage']}" if draft.get("usage") else "")
     )
     state, msg = n.period_status(date.today())

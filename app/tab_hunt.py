@@ -131,14 +131,19 @@ def _md(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>#|~$])", r"\\\1", text)
 
 
-def _cand_row(c: nh.Candidate, value: bool, key: str) -> bool:
+PREV_YEAR = ":orange-badge[전년도 참고용]"
+SIDO_SCOPE = ":gray-badge[시·도 단위]"
+
+
+def _cand_row(c: nh.Candidate, value: bool, key: str, today: date) -> bool:
     """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True."""
     with st.container(border=True):
         left, right = st.columns([1, 24])
         on = left.checkbox(f"고르기: {c.title}", value=value, key=key, label_visibility="collapsed")
         when = c.date or (f"{c.year}년" if c.year else "날짜 모름")
         url = c.url.replace("(", "%28").replace(")", "%29")  # 괄호가 마크다운 링크를 끊지 않게
-        right.markdown(f"**[{_md(c.title)}]({url})**  \n{KIND[c.kind]} {_md(c.source)} · {when}")
+        badges = (f" {PREV_YEAR}" if nh.prev_year(c, today) else "") + (f" {SIDO_SCOPE}" if c.scope == "sido" else "")
+        right.markdown(f"**[{_md(c.title)}]({url})**  \n{KIND[c.kind]}{badges} {_md(c.source)} · {when}")
         if c.snippet:
             right.caption(_md(c.snippet))
     return on
@@ -153,7 +158,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
         search(sgg, label, eval_date, has_ordinance, refresh=sgg in hunts)  # '다시 검색'은 저장된 검색 결과를 쓰지 않는다
     res: nh.HuntResult | None = hunts.get(sgg)
     if res is None:
-        c2.caption("'공고 검색'을 누르면 네이버와 보조금통합포털(지방보조사업)에서 이 지역 공고를 찾아 조건을 추출합니다.")
+        c2.caption("'공고 검색'을 누르면 " + " · ".join(nh.SOURCES) + "에서 이 지역 공고를 찾아 조건을 추출합니다.")
         return
     c2.caption(res.message + (f" (검색 호출 {res.calls}회)" if res.calls else ""))
     if res.stage == "reviewed":
@@ -178,11 +183,11 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     st.caption("올해 글, 구청 사이트, 신청 안내일수록 위에 놓았습니다. 체크한 글을 각각 추출해 같은 사업끼리 한 조건으로 합칩니다.")
     sig = hash(frozenset(checked)) & 0xFFFFFFFF  # 추출 뒤에는 쓴 글에 체크가 새로 놓이게
     cands = res.candidates
-    picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}")]
+    picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date)]
     if len(cands) > SHOW_FIRST:
         with st.expander(f"나머지 {len(cands) - SHOW_FIRST}건"):
             picked += [c for i, c in enumerate(cands[SHOW_FIRST:], SHOW_FIRST)
-                       if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}")]
+                       if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date)]
     if not picked:
         return
     if len(picked) > MAX_PICK:

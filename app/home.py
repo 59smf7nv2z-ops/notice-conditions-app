@@ -82,7 +82,8 @@ def draft_card(sgg: str | None) -> None:
     n = draft["notice"]
     if sgg and n.sigungu_codes and sgg not in n.sigungu_codes:
         return
-    st.markdown(f"**추출한 공고 조건** · {n.program_name or n.notice_id} :orange-badge[미검수]")
+    old = " :orange-badge[전년도 참고용]" if n.is_prev_year(date.today()) else ""
+    st.markdown(f"**추출한 공고 조건** · {n.program_name or n.notice_id} :orange-badge[미검수]{old}")
     st.markdown(n.summary() or "판정 조건을 찾지 못했습니다(법정 기준 적용)")
     state, msg = n.period_status(date.today())
     (st.success if state == "OPEN" else st.warning)(("" if state == "OPEN" else "⚠️ ") + msg)
@@ -253,7 +254,8 @@ def _region_panel() -> None:
     with c1, st.container(border=True):
         ordinance_card(o)
     with c2, st.container(border=True):
-        st.markdown("**공고 검색(네이버·보조금통합포털)**")
+        st.markdown("**공고 검색**")
+        st.caption("검색 출처: " + " · ".join(tab_hunt.nh.SOURCES))
         tab_hunt.summary(res, date.today(), reg.label)
         draft_card(reg.sigungu_cd)
     review_editor(reg.sigungu_cd)
