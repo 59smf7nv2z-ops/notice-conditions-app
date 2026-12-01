@@ -46,6 +46,17 @@ def load_secrets_into_env() -> None:
             os.environ[name] = str(value)
 
 
+# 다른 단계에 다녀와도 값이 남아야 하는 위젯 key. Streamlit은 이번 실행에 그리지 않은 위젯의 값을 지우므로
+# 실행마다 맨 앞에서 다시 넣어 둔다(공식 해결책). 안내문 필터는 tab_letters._kept가 따로 보관한다.
+KEEP_WIDGETS = ("letter-range",)
+
+
+def keep_widgets() -> None:
+    for k in KEEP_WIDGETS:
+        if k in st.session_state:
+            st.session_state[k] = st.session_state[k]
+
+
 def init() -> None:
     for k, factory in KEYS.items():
         if k not in st.session_state:

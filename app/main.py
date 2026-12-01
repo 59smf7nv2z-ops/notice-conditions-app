@@ -30,6 +30,7 @@ SCREENS = (*SECTIONS, "letters")
 st.set_page_config(page_title="노후건축물 안전점검 대상 선별", layout="wide")
 state.load_secrets_into_env()
 state.init()
+state.keep_widgets()
 
 motion.inject()  # 단계 전환·사이드바·드롭다운 움직임, 실행 중 표시(app/motion.py)
 
@@ -66,6 +67,7 @@ def work() -> None:
         return
     motion.region_heading(ctx.region_label, ctx.dong_label)
     ss = st.session_state
+    ss["visited_work"] = True  # 처음 화면으로 돌아가도 ②·③ 단계로 바로 돌아올 수 있게
     if ss.get("screen") not in SCREENS:
         ss["screen"] = "region"
     motion.step_bar(ss["screen"], nav={

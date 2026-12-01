@@ -321,7 +321,11 @@ def render() -> None:
     if reg.ready:
         cache_view.render(reg.sigungu_cd, label=reg.label, key_prefix="home-cache")
     _saved_notice_shortcut()
-    motion.step_bar("home")
+    ss = st.session_state
+    # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
+    nav = {2: lambda: ss.update(stage="work", screen=ss.get("sub", "region")),
+           3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None
+    motion.step_bar("home", nav=nav)
     mode = choice_buttons()
     if mode == "region":
         _region_panel()
