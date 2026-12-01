@@ -24,7 +24,7 @@ from core.evaluator import status_labels
 CSS = """
 .nm-wrap{position:relative;height:var(--h,620px);border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,.12);background:#eef0f2}
 .nm-map{width:100%;height:100%}
-.nm-legend{position:absolute;right:10px;bottom:10px;z-index:100;background:#fff;color:#222;padding:6px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.nm-legend{position:absolute;right:10px;bottom:10px;max-width:calc(100% - 150px);z-index:100;background:#fff;color:#222;padding:6px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 .nm-tip{position:absolute;left:10px;top:10px;z-index:100;background:#fff;color:#222;padding:4px 8px;border-radius:6px;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
 .nm-msg{position:absolute;inset:0;z-index:101;display:grid;place-items:center;background:#f5f5f5;color:#444;font-size:14px;padding:16px;text-align:center}
 .nm-tip[hidden],.nm-msg[hidden]{display:none}

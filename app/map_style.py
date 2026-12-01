@@ -43,12 +43,13 @@ def pin_svg(status: str, size: int = 30, label: str | None = None) -> str:
 def legend_html(basis: str) -> str:
     labels = status_labels(basis)
     items = "".join(
-        f'<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px">{pin_svg(s, 14, labels[s])}{labels[s]}</span>'
+        f'<span style="display:inline-flex;align-items:center;gap:4px">{pin_svg(s, 14, labels[s])}{labels[s]}</span>'
         for s in PRIORITY
     )
     dong = f'<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:12px;height:12px;background:{UNQUERIED};' \
            'border-radius:2px;display:inline-block"></span>미조회 동</span>'
-    return f'<div class="map-legend" style="font-size:12px;line-height:1.4">{items}{dong}</div>'
+    # 좁은 화면에서는 줄을 바꿔 왼쪽 아래 축척과 겹치지 않게
+    return f'<div class="map-legend" style="font-size:12px;line-height:1.4;display:flex;flex-wrap:wrap;gap:2px 10px">{items}{dong}</div>'
 
 
 def dong_fill(candidates: int, max_candidates: int, queried: bool) -> str:

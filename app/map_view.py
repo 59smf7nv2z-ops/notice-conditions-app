@@ -223,7 +223,7 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
             folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], p["label"]), tooltip=p["label"]).add_to(cluster)
     # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
     m.get_root().html.add_child(folium.Element(
-        '<div style="position:fixed;bottom:28px;right:10px;z-index:9999;background:#fff;padding:6px 10px;'
+        '<div style="position:fixed;bottom:28px;right:10px;max-width:calc(100% - 150px);z-index:9999;background:#fff;padding:6px 10px;'
         f'border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend_html(basis)}</div>'
     ))
     return m
