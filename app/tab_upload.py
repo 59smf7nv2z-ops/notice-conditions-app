@@ -15,7 +15,7 @@ from core.conditions import BUSINESS_TYPE_LABEL, Contact, NoticeConditions
 from core.llm import extractor, factory
 from core.llm.base import LLMError, usage_summary
 from core.llm.preprocess import ACCEPTED, UploadedFile, to_parts
-from app import sidebar, wheel_picker
+from app import llm_notice, sidebar, wheel_picker
 from core.notices import save_notice
 
 BOUND = {"LE": "이하", "LT": "미만"}
@@ -50,7 +50,7 @@ def upload_box(prefix: str = "work") -> None:
     files = st.file_uploader(
         "공고 파일(여러 개 = 한 공고 묶음)", type=[e.lstrip(".") for e in ACCEPTED], accept_multiple_files=True, key=f"{prefix}-upload"
     )
-    if st.button("공고문에서 조건 추출", type="primary", disabled=not files, key=f"{prefix}-upload-run"):
+    if llm_notice.button("공고문에서 조건 추출", key=f"{prefix}-upload-run", mock=stt.is_mock, type="primary", disabled=not files):
         _run(files)
 
 

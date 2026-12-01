@@ -13,7 +13,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import sidebar
+from app import llm_notice, sidebar
 from core.store import usage
 from core import notice_hunter as nh
 from core.llm import factory
@@ -148,6 +148,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     """후보 목록과 여러 글 추출·합성."""
     hunts = _hunts()
     c1, c2 = st.columns([1, 3])
+    llm_notice.note(c2, factory.status("extract").is_mock)  # 찾으면 올해 글을 바로 LLM으로 추출한다
     if c1.button("다시 검색" if sgg in hunts else "공고 검색", key=f"{prefix}-hunt-btn", icon=":material/search:"):
         search(sgg, label, eval_date, has_ordinance, refresh=sgg in hunts)  # '다시 검색'은 저장된 검색 결과를 쓰지 않는다
     res: nh.HuntResult | None = hunts.get(sgg)
@@ -190,7 +191,8 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     stt = factory.status("extract")
     new = [c for c in picked if c.url not in _cache()]
     cost = "샘플 결과(외부 전송 없음)" if stt.is_mock else (f"{stt.label}로 본문 {len(new)}건 전송" if new else "이미 추출한 글")
-    if st.button(f"고른 글 {len(picked)}건에서 조건 뽑아 합치기 · {cost}", type="primary", key=f"{prefix}-extract"):
+    if llm_notice.button(f"고른 글 {len(picked)}건에서 조건 뽑아 합치기 · {cost}", key=f"{prefix}-extract", mock=stt.is_mock,
+                         ratio=(3, 2), type="primary"):
         try:
             usage.guard("llm_call")
         except usage.LimitExceeded as e:

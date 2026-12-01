@@ -10,7 +10,8 @@ from datetime import date
 
 import streamlit as st
 
-from app import account, cache_view, motion, region_picker, tab_hunt, tab_upload
+from app import account, cache_view, llm_notice, motion, region_picker, tab_hunt, tab_upload
+from core.llm import factory
 from core import ordinances
 from core.conditions import bound_text
 from core.notices import load_notices, notice_label, notices_for
@@ -226,8 +227,9 @@ def _region_panel() -> None:
         reg = region_picker.render(st, "home", row=True)
         clicked = False
         if reg.ready:
-            b, _ = st.columns([1, 2])
+            b, side = st.columns([1, 2], vertical_alignment="center")
             clicked = b.button("공고·조례 검색", type="primary", icon=":material/search:", key="home-search", use_container_width=True)
+            llm_notice.note(side, factory.status("extract").is_mock)  # 공고를 찾으면 바로 본문을 LLM으로 추출한다
     if not reg.ready:
         return
     o = ordinances.get_ordinance(reg.sigungu_cd)

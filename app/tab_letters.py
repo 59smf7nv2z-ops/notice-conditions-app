@@ -8,7 +8,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-from app import template_editor
+from app import llm_notice, template_editor
 from app.state import Ctx
 from core.store import usage
 from core import letters, report, targets
@@ -278,7 +278,7 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
         st.caption("AI에는 공고의 접수 정보와 위 요청만 보냅니다. 요청에 이름·연락처를 적지 마세요.")
         if stt.is_mock:
             st.warning(f"샘플 모드입니다({stt.reason}). .env에 AI 설정을 넣고 앱을 다시 켜면 쓸 수 있습니다.")
-        if st.button("AI로 만들기", key=f"ai-{method}", disabled=stt.is_mock):
+        if llm_notice.button("AI로 만들기", key=f"ai-{method}", mock=stt.is_mock, disabled=stt.is_mock):
             _ask_ai(ctx, method)
 
     cur = store[method]
