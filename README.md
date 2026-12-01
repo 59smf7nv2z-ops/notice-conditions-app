@@ -38,6 +38,17 @@
 
 http://localhost:8501 에서 열립니다.
 
+### 계정·게스트·저장 (Phase 1)
+
+- 첫 화면은 **로그인 | 회원가입 | 게스트로 이용**입니다. 관할 지자체는 고르지 않고, 지역은 처음 화면에서 고릅니다.
+- 회원가입은 ID + 비밀번호(scrypt 해시로만 저장)와 필수 약관 두 가지(개인정보 수집·이용, 서비스 이용 수칙·외부 LLM 전송 고지) 동의입니다. 동의 시각·버전은 DB에 쌓이고, 약관 버전이 바뀌면 다음 로그인 때 다시 동의합니다. 예전 `APP_ID`/`APP_PASSWORD`는 첫 실행 때 계정 하나로 옮겨집니다.
+- 게스트는 저장 기능만 빼고 모두 쓸 수 있습니다. 서명 쿠키(`nca_guest`)와 접속 IP 해시로 구분하며 IP 원문은 저장하지 않습니다.
+- 하루 사용량(대장 API·공고 검색·LLM 호출·토큰)을 사용자별로 기록합니다. 한도는 `GUEST_DAILY_LIMIT`, `ACCOUNT_DAILY_API_LIMIT`, `ACCOUNT_DAILY_LLM_TOKENS`(기본 0 = 무제한)에 숫자를 넣으면 바로 걸립니다.
+- 조회한 건축물대장(동 단위)과 공고 검색 후보(지역·연도)는 서버 DB에 저장해 다시 부르지 않습니다. 새로 받으려면 '대장 다시 조회(API)'·'다시 검색'을 누릅니다. 지오코딩 결과는 저장하지 않습니다.
+- 저장 위치: `APP_DATA_DIR`(기본 `data/`) 아래 `app.db`(SQLite), `cache/`, `files/`. 경로는 `APP_DB_PATH`, `APP_CACHE_DIR`로 따로 바꿀 수 있습니다. SQL은 `core/store/`에만 있어 PostgreSQL로 옮길 때 이 패키지만 바꿉니다.
+- 외부 LLM으로 보내는 버튼 옆에는 "외부 LLM으로 데이터가 전송됩니다. 개인정보·민감정보 포함 여부를 확인하세요."가 표시됩니다.
+- 국내 클라우드용 `Dockerfile`(LibreOffice Writer, 나눔 글꼴, `/data` 볼륨)이 있습니다. 배포는 별도 단계입니다.
+
 앱 흐름
 0. **처음 화면**: 왼쪽 지역 선택(도·특별시·광역시 → 시·군 → 구·군 → 읍·면·동 여러 개, 또는 이름 검색 '청운동'·'수원 장안'),
    오른쪽 공고문 직접 올리기. 검색으로 같은 구의 동을 이어 고르면 여러 동이 쌓입니다.
@@ -135,7 +146,7 @@ python3 -m venv .venv
 cp .env.example .env
 ```
 
-`.env`에 실제 키와 로그인용 `APP_ID`, `APP_PASSWORD`를 넣습니다. `.env`는 git에 올라가지 않습니다. 코드·테스트·로그에 키를 쓰지 않습니다.
+`.env`에 실제 키를 넣습니다(`APP_ID`, `APP_PASSWORD`는 첫 관리자 계정용, 저장소·한도·네이버 지도 키는 `.env.example` 참고). `.env`는 git에 올라가지 않습니다. 코드·테스트·로그에 키를 쓰지 않습니다.
 
 | 키 | 필요한 단계 | 발급처 |
 |---|---|---|
@@ -173,6 +184,14 @@ cp .env.example .env
 
 ```bash
 .venv/bin/python -m pytest -q -m live
+```
+
+실제 브라우저 E2E(Playwright, 임시 데이터 폴더·샘플 LLM으로 서버를 띄움)는 따로 실행합니다. 게스트 카운터 테스트는 실제 공고 검색을 한 번 부릅니다.
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m playwright install chromium
+.venv/bin/python -m pytest -m e2e tests/e2e -q
 ```
 
 ## 조례 분류 초안 다시 만들기

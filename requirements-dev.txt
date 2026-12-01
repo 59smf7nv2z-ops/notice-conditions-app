@@ -1,0 +1,4 @@
+# 개발·검증 전용(배포 이미지에는 넣지 않는다)
+-r requirements.txt
+playwright>=1.48     # 실제 브라우저 E2E (tests/e2e, pytest -m e2e)
+pytest-playwright>=0.5

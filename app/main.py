@@ -48,9 +48,11 @@ _boot(str(db.db_path()))
 
 # 로그인(또는 게스트로 시작) 전에는 로그인 창만 보여 주고 아래의 어떤 기능도 실행하지 않는다
 if account.current() is None:
-    st.title("노후건축물 안전점검 대상 선별")
-    with st.container(border=True):
-        account.render_gate()
+    _, mid, _ = st.columns([1, 2, 1])  # 입력 칸이 화면 끝까지 늘어나지 않게(휴대폰에서는 한 줄로 쌓인다)
+    with mid:
+        st.title("노후건축물 안전점검 대상 선별")
+        with st.container(border=True):
+            account.render_gate()
     st.stop()
 
 # 이번 실행에서 외부 호출(대장·검색·LLM)을 누구 몫으로 셀지

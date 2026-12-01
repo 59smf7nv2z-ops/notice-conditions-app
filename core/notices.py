@@ -9,11 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date
+import os
 from pathlib import Path
 
 from core.conditions import NoticeConditions
 
-NOTICE_DIR = Path(__file__).resolve().parents[1] / "data" / "notices"
+NOTICE_DIR = Path(os.environ.get("APP_NOTICES_DIR") or Path(__file__).resolve().parents[1] / "data" / "notices")  # E2E는 빈 폴더
 
 
 def load_notices(directory: Path | None = None, skipped: list[str] | None = None) -> list[NoticeConditions]:
