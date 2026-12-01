@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import home, map_view, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import home, map_view, motion, officer, sidebar, state, tab_letters, tab_region  # noqa: E402
 
 SECTIONS = {"region": "지역 일괄 대조", "map": "지도"}  # ② 안의 두 화면. ③ 안내문은 위 단계 표시줄에서 간다
 SCREENS = (*SECTIONS, "letters")
@@ -30,6 +30,13 @@ state.load_secrets_into_env()
 state.init()
 
 motion.inject()  # 단계 전환·사이드바·드롭다운 움직임, 실행 중 표시(app/motion.py)
+
+# 로그인 전에는 로그인 창만 보여주고 아래의 어떤 기능도 실행하지 않는다
+if officer.get() is None:
+    st.title("노후건축물 안전점검 대상 선별")
+    with st.container(border=True):
+        officer.render(st, key_prefix="login")
+    st.stop()
 
 
 def work() -> None:
@@ -74,4 +81,7 @@ with motion.view(stage):  # 처음 화면 → 작업 화면은 오른쪽에서, 
         work()
 
 st.divider()
-st.caption("조회 데이터는 저장되지 않습니다. 새로고침하거나 창을 닫으면 대장 조회 결과와 판정 결과가 사라집니다.")
+st.caption(
+    "건물 단건 조회에 쓰는 대장 정보는 앱이 실행되는 컴퓨터(서버)에 저장해, 같은 지번을 다시 조회할 때 씁니다. "
+    "화면의 판정 결과는 새로고침하면 사라지며 다시 로그인해야 합니다."
+)

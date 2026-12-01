@@ -5,8 +5,10 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from app import cache_view, officer
 from app.state import Ctx
 from core import building_api
+from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, STATUS_LABEL
 from core.export import ExportSummary, export_filename, result_table, to_csv_bytes, to_excel_bytes
@@ -56,6 +58,7 @@ def _run(ctx: Ctx, dongs: list[str], fetch: bool) -> RegionResult:
         options=ctx.options,
         test_mode=ctx.test_mode,
         fetch=None if fetch else _no_fetch,
+        persist=(lambda sgg, _b, df: upsert_from_title_df(sgg, df)) if fetch else None,
     )
     if bar:
         bar.empty()
@@ -135,8 +138,69 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return _run(ctx, view, fetch=False), view
 
 
+def _lookup_badge(source: str) -> None:
+    if source == "cache":
+        st.markdown(":orange-badge[⚡ 저장된 데이터 (API 호출 0건)]")
+    else:
+        st.markdown(":blue-badge[🌐 공공데이터 API에서 새로 조회]")
+
+
+def _building_lookup(ctx: Ctx) -> None:
+    """관할 LAWD_CD 기준 단건 조회 (SQLite cache-aside)."""
+    session = officer.get()
+    st.subheader("건물 단건 조회")
+    if not session:
+        st.info("왼쪽 또는 처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
+        return
+    lawd = session["lawd_cd"]
+    st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
+    cache_view.render(lawd, label=session["jurisdiction_name"], key_prefix="region-cache")
+    st.text_input("지번주소", placeholder="예: 청운동 12-3", key="building-q")
+    if st.button("건물 조회", key="building-search"):
+        st.session_state.pop("building_lookup", None)  # 이전 결과가 남지 않게
+        try:
+            found = search_building(lawd, str(st.session_state.get("building-q") or ""))
+        except (ValueError, BuildingNotFound) as e:
+            st.error(str(e))
+        except building_api.BuildingApiError as e:
+            st.error(f"조회에 실패했습니다. {e}")
+        except Exception:  # 오류 원문에는 키가 섞일 수 있어 보여 주지 않는다
+            st.error("조회에 실패했습니다. 인터넷 연결과 API 키 설정을 확인한 뒤 다시 시도해 주세요.")
+        else:
+            st.session_state["building_lookup"] = found.as_dict()
+    hit = st.session_state.get("building_lookup")
+    if not hit:
+        return
+    _lookup_badge(hit["source"])
+    st.markdown(f"**조회한 지번의 건물 {len(hit['rows'])}건**")
+
+    def shown(v, unit: str = "") -> str:
+        return "없음" if v is None or v == "" else f"{v}{unit}"
+
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "주소": r["address"],
+                    "동·건물명": shown(r["dong_name"]),
+                    "경과연수": shown(r["building_age"], "년"),
+                    "지상 층수": shown(r["total_floors"], "층"),
+                    "연면적(㎡)": shown(r["total_area"]),
+                    "주용도": shown(r["main_purpose"]),
+                    "구조": shown(r["structure"]),
+                    "저장시각": r["created_at"],
+                }
+                for r in hit["rows"]
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+
 def render(ctx: Ctx) -> RegionResult | None:
     banners(ctx)
+    _building_lookup(ctx)
     if not ctx.bjdong_cds:
         st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
         return None
