@@ -94,12 +94,16 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)  # 저장된 대장 → API 0회
 
     page.get_by_role("button", name="3 안내문").click()
-    page.get_by_label("번호로 고르기").fill("2", timeout=WAIT)
+    expect(page.get_by_label("번호로 고르기")).to_be_visible(timeout=WAIT)
+    page.get_by_label("번호로 고르기").fill("2")
     page.get_by_label("번호로 고르기").press("Enter")
     expect(page.get_by_text("선택 1건").first).to_be_visible(timeout=WAIT)
 
+    # 단계 버튼은 화면이 다 바뀐 뒤 누른다(다시 그리는 중에 누른 클릭은 사라진 옛 버튼에 간다)
     page.get_by_role("button", name="1 지역·공고 조건").click()
+    expect(page.get_by_text("지역 선택").first).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="2 후보 목록·지도").click(timeout=WAIT)
+    expect(page.get_by_role("button", name="조회·판정")).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="3 안내문").click(timeout=WAIT)
     expect(page.get_by_label("번호로 고르기")).to_have_value("2", timeout=WAIT)
     expect(page.get_by_text("선택 1건").first).to_be_visible()

@@ -8,6 +8,8 @@
 - 표준 <select>/<option>으로 그린다. iOS는 아래에서 네이티브 휠(UIPickerView), 안드로이드는 네이티브 선택 창이 올라온다.
 
 값은 Python이 기준이다. 고른 값은 한 번만 Python으로 보낸다(trigger 'pick').
+선택지에 '고르세요' 같은 더미 항목을 두지 않는다. 아직 고르지 않았으면 맨 위 빈 칸(선택지 아님)이 띠에 오고, 띠 위에 흐린 안내(hint)를 겹친다.
+튕김 방지: 방금 보낸 값이 앱에서 돌아오기 전(최대 1.5초)이나 사용자가 막 조작한 뒤(0.6초)에는 Python에서 온 옛 값으로 굴리지 않는다.
 wheel_select()는 st.selectbox처럼 쓰고 값은 session_state[key]에 둔다(밖에서 그 값을 바꾸면 휠이 그 항목으로 굴러간다).
 """
 
@@ -60,8 +62,11 @@ CSS = f"""
   font-size: var(--fs, 1rem); opacity: .7; transition: opacity 150ms ease;
 }}
 .wp-item[aria-selected="true"] {{ opacity: 1; font-weight: 600; }}
-/* 아직 안 고름: 고른 값(진하고 굵게)보다 옅지만 읽을 수 있게(대비 4.5:1 이상) */
-.wp-item.ph, .wp-item.ph[aria-selected="true"] {{ opacity: .72; font-weight: 400; }}
+.wp-gap {{ height: {ITEM_H}px; scroll-snap-align: center; }}
+/* 아직 안 고름: 띠 위에 겹친 안내(선택지가 아니다). 고른 값보다 옅지만 읽을 수 있게 */
+.wp-hint {{ position: absolute; left: 6px; right: 6px; top: calc(50% - {ITEM_H / 2}px); height: {ITEM_H}px;
+  line-height: {ITEM_H}px; text-align: center; font-size: .85rem; pointer-events: none; opacity: 0; transition: opacity 150ms ease; }}
+.wp.empty .wp-hint {{ opacity: .72; }}
 .wp.off .wp-frame, .wp.off .wp-native {{ opacity: .45; pointer-events: none; }}
 
 /* 휴대폰: 표준 select(운영체제 기본 선택 창) */
@@ -93,7 +98,8 @@ CSS = f"""
 
 HTML = (
     '<div class="wp"><div class="wp-label"></div>'
-    '<div class="wp-frame"><div class="wp-band"></div><ul class="wp-list" role="listbox" tabindex="0"></ul><div class="wp-ring"></div></div>'
+    '<div class="wp-frame"><div class="wp-band"></div><ul class="wp-list" role="listbox" tabindex="0"></ul>'
+    '<div class="wp-hint" aria-hidden="true"></div><div class="wp-ring"></div></div>'
     '<div class="wp-native"><select></select></div></div>'
 )
 
@@ -126,11 +132,14 @@ export default function (component) {{
   // ── 항목: 목록이 바뀔 때만 다시 만든다 ──
   const sig = JSON.stringify(data.items);
   const rebuilt = root._sig !== sig;
+  root.querySelector('.wp-hint').textContent = data.hint || '';
   if (rebuilt) {{
     root._sig = sig;
-    list.replaceChildren(...data.items.map((it, i) => {{
+    const gap = document.createElement('li');   // 아직 안 고른 자리(선택지 아님)
+    gap.className = 'wp-gap'; gap.setAttribute('aria-hidden', 'true');
+    list.replaceChildren(gap, ...data.items.map((it, i) => {{
       const li = document.createElement('li');
-      li.className = 'wp-item' + (it.v < 0 ? ' ph' : '');
+      li.className = 'wp-item';
       li.id = `wp-${{data.key}}-${{i}}`;
       li.setAttribute('role', 'option');
       li.dataset.i = i;
@@ -138,46 +147,71 @@ export default function (component) {{
       li.textContent = it.t;
       return li;
     }}));
-    sel.replaceChildren(...data.items.map((it) => {{
+    const none = document.createElement('option');   // 고르기 전 표시만(목록에는 안 보인다)
+    none.value = ''; none.disabled = true; none.hidden = true; none.textContent = data.hint || '';
+    sel.replaceChildren(none, ...data.items.map((it) => {{
       const o = document.createElement('option');
       o.value = it.v; o.textContent = it.t;
       return o;
     }}));
   }}
   root._items = data.items;
-  const want = Math.max(0, data.items.findIndex(it => it.v === data.value));
-  if (data.items[want]) sel.value = String(data.items[want].v);
+  const want = data.items.findIndex(it => it.v === data.value);   // -1: 아직 안 고름
+  sel.value = want >= 0 ? String(data.items[want].v) : '';
 
   if (rebuilt) root._marked = -1;
+  // 위치: 0 = 맨 위 빈 칸(안 고름), i + 1 = 항목 i
+  const at = () => Math.round(list.scrollTop / H) - 1;
+  const lo = () => (root._committed >= 0 ? 0 : -1);   // 한 번 고르면 빈 칸으로 돌아가지 않는다
   const mark = (i) => {{   // 스크롤 중 매 프레임 불리므로 칸이 바뀔 때만 손댄다
+    root.classList.toggle('empty', i < 0);
     if (root._marked === i) return;
-    const prev = list.children[root._marked], li = list.children[i];
-    if (prev) prev.setAttribute('aria-selected', 'false');
+    const prev = list.children[root._marked + 1], li = i >= 0 ? list.children[i + 1] : null;
+    if (prev && root._marked >= 0) prev.setAttribute('aria-selected', 'false');
     if (li) {{ li.setAttribute('aria-selected', 'true'); list.setAttribute('aria-activedescendant', li.id); }}
+    else list.removeAttribute('aria-activedescendant');
     root._marked = i;
   }};
   const go = (i, smooth) => {{
-    i = Math.max(0, Math.min(root._items.length - 1, i));
-    list.scrollTo({{ top: i * H, behavior: smooth && !reduce ? 'smooth' : 'auto' }});
+    i = Math.max(lo(), Math.min(root._items.length - 1, i));
+    list.scrollTo({{ top: (i + 1) * H, behavior: smooth && !reduce ? 'smooth' : 'auto' }});
     mark(i);
     return i;
   }};
   root._go = go;
 
-  // 처음이거나 Python이 값을 바꿨으면(검색·공고 지역) 그 항목으로
+  // 처음이거나 Python이 값을 바꿨으면(검색·공고 지역) 그 항목으로.
+  // 단 방금 보낸 값이 아직 안 돌아왔거나 사용자가 막 굴렸으면, 옛 값으로 끌어 오지 않는다(튕김 방지).
+  const now = performance.now();
+  const p = root._pending;
+  if (p && ((root._items[p] && root._items[p].v === data.value) || now - root._pendingAt > 1500)) root._pending = null;
+  const busy = root._pending != null || now - (root._userAt || 0) < 600;
   if (rebuilt || root._want !== want) {{
     root._want = want;
-    root._committed = want;
-    if (!native) requestAnimationFrame(() => go(want, !rebuilt));
+    if (busy && !rebuilt) {{
+      // 사용자 위치를 그대로 둔다
+    }} else {{
+      root._committed = want;
+      if (!native) requestAnimationFrame(() => go(want, !rebuilt));
+      else mark(want);
+    }}
   }}
 
   if (root._wired) return;   // 이벤트는 한 번만 붙인다
   root._wired = true;
 
   const send = (i) => {{
-    if (i !== root._committed && root._items[i]) {{ root._committed = i; root._set('pick', root._items[i].v); }}
+    if (i !== root._committed && root._items[i]) {{
+      root._committed = i; root._pending = i; root._pendingAt = performance.now();
+      root._set('pick', root._items[i].v);
+    }}
   }};
-  const commit = () => {{ const i = Math.round(list.scrollTop / H); mark(i); send(i); }};
+  const commit = () => {{
+    const i = at();
+    if (i < 0) {{ if (root._committed >= 0) go(0, true); else mark(-1); return; }}   // 빈 칸은 고른 것이 아니다
+    mark(i); send(i);
+  }};
+  const touch = () => {{ root._userAt = performance.now(); }};
   // 멈추자마자 보내지 않는다: 잠깐 더 기다려 지나가는 칸마다 앱을 다시 그리지 않게 한다.
   // 마우스·터치는 0.25초, 키보드는 0.5초(화살표를 이어 누르는 사이). Enter나 초점이 빠지면 바로 보낸다.
   let wait = null, viaKey = false, dragging = false;
@@ -193,7 +227,7 @@ export default function (component) {{
   // 스크롤이 멈추면 고른다(scrollend가 없으면 잠깐 멈춤으로 판단)
   let t;
   list.addEventListener('scroll', () => {{
-    mark(Math.round(list.scrollTop / H));
+    mark(at());
     clearTimeout(wait);   // 아직 움직이는 중
     if (!('onscrollend' in window)) {{ clearTimeout(t); t = setTimeout(() => {{ if (!dragging) settle(); }}, 120); }}
   }}, {{ passive: true }});
@@ -228,15 +262,16 @@ export default function (component) {{
   list.addEventListener('wheel', (e) => {{
     viaKey = false;
     e.preventDefault();   // 휠 목록이 직접 구르면 스냅이 어긋나므로 항상 막고, 페이지 몫이면 페이지를 대신 굴린다
-    const at = target ?? Math.round(list.scrollTop / H);
-    const edge = (e.deltaY < 0 && at <= 0) || (e.deltaY > 0 && at >= root._items.length - 1);
+    const cur = target ?? at();
+    const edge = (e.deltaY < 0 && cur <= lo()) || (e.deltaY > 0 && cur >= root._items.length - 1);
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || !owns(e) || (edge && target === null)) {{ toPage(e); return; }}
     clearTimeout(idle); idle = setTimeout(() => {{ acc = 0; target = null; }}, 180);
     let step = 0;
     if (e.deltaMode !== 0 || Math.abs(e.deltaY) >= 50) step = Math.sign(e.deltaY);
     else {{ acc += e.deltaY; step = Math.trunc(acc / H); acc -= step * H; }}
     if (!step) return;
-    target = go((target ?? Math.round(list.scrollTop / H)) + step, true);
+    touch();
+    target = go((target ?? at()) + step, true);
   }}, {{ passive: false }});
 
   // 마우스로 끌기(터치는 기본 스크롤 + scroll-snap)
@@ -244,13 +279,13 @@ export default function (component) {{
   list.addEventListener('pointerdown', (e) => {{
     viaKey = false;
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
-    dragging = true; moved = 0; y0 = e.clientY; top0 = list.scrollTop;
+    dragging = true; moved = 0; y0 = e.clientY; top0 = list.scrollTop; touch();
     downItem = e.target.closest ? e.target.closest('.wp-item') : null;  // 포인터를 잡으면 놓을 때 대상이 목록이 되므로 미리 기억
     list.setPointerCapture(e.pointerId);
   }});
   list.addEventListener('pointermove', (e) => {{
     if (!dragging) return;
-    const dy = e.clientY - y0; moved = Math.max(moved, Math.abs(dy));
+    const dy = e.clientY - y0; moved = Math.max(moved, Math.abs(dy)); touch();
     if (moved > 3) list.classList.add('dragging');
     list.scrollTop = top0 - dy;
   }});
@@ -259,7 +294,7 @@ export default function (component) {{
     dragging = false;
     list.classList.remove('dragging');
     if (moved <= 3) {{ if (downItem) go(+downItem.dataset.i, true); }}   // 끌지 않았으면 클릭: 누른 항목으로
-    else go(Math.round(list.scrollTop / H), true);
+    else go(at(), true);
     downItem = null;
   }};
   list.addEventListener('pointerup', end);
@@ -296,7 +331,7 @@ export default function (component) {{
     const now = performance.now();
     typed = now - typedAt < 600 ? typed + ch : ch;
     typedAt = now;
-    const items = root._items, cur = Math.round(list.scrollTop / H);
+    const items = root._items, cur = at();
     const same = typed.length > 1 && [...typed].every(c => c === typed[0]);
     const q = same ? typed[0] : typed;
     const from = same || typed.length === 1 ? cur + 1 : cur;   // 한 글자: 다음 후보로, 이어 치기: 지금 자리부터
@@ -309,7 +344,8 @@ export default function (component) {{
 
   // 키보드
   list.addEventListener('keydown', (e) => {{
-    const cur = Math.round(list.scrollTop / H);
+    const cur = at();
+    touch();
     const to = {{ ArrowDown: cur + 1, ArrowUp: cur - 1, PageDown: cur + 4, PageUp: cur - 4, Home: 0, End: root._items.length - 1 }}[e.key];
     if (e.key === 'Enter') {{ clearTimeout(wait); wait = null; commit(); return; }}
     viaKey = true;
@@ -335,32 +371,31 @@ def wheel(
     key: str,
     format_func: Callable[[Any], str] = str,
     disabled: bool = False,
-    placeholder: str | None = "고르세요",
+    hint: str = "돌리거나 눌러 고르기",
     rows: int = 5,
     reveal: bool = False,
     font_size: str | None = None,
     native: str = "auto",
 ) -> Any:
-    """휠 하나. 이번 실행에서 사용자가 고른 값을 돌려준다(고르지 않았으면 NOTHING, 자리 표시를 고르면 None).
+    """휠 하나. 이번 실행에서 사용자가 고른 값을 돌려준다(고르지 않았으면 NOTHING).
 
-    placeholder가 있으면 맨 위에 늘 둔다: 고른 값은 휠이 그려진 뒤에 Python에 오므로, 항목 자리가 바뀌지 않아야 휠이 튀지 않는다.
+    선택지만 넘긴다(더미 항목 없음). 값이 없으면 맨 위 빈 칸에 hint를 겹쳐 보인다(선택지가 아님).
     reveal: 처음 나타날 때 옆에서 미끄러져 드러난다. native: 'auto'(터치 기기면 운영체제 선택 창), 'never', 'always'.
     """
     opts = list(options)
     idx = opts.index(value) if value in opts else -1
-    items = ([{"v": -1, "t": placeholder}] if placeholder is not None else []) + \
-        ([] if disabled else [{"v": i, "t": format_func(o)} for i, o in enumerate(opts)])
+    items = [] if disabled else [{"v": i, "t": format_func(o)} for i, o in enumerate(opts)]
     ckey = re.sub(r"_{2,}", "_", key)  # 컴포넌트 키에는 '__'를 쓸 수 없다(공고 ID에 들어 있을 수 있음)
     res = _wheel(
         key=ckey,
-        data={"label": label, "items": items, "value": idx, "disabled": disabled, "key": ckey, "rows": rows,
+        data={"label": label, "items": items, "value": idx, "hint": hint, "disabled": disabled, "key": ckey, "rows": rows,
               "reveal": reveal, "fs": font_size, "native": native},
         on_pick_change=lambda: None,
     )
     pick = getattr(res, "pick", None) if res is not None else None
     if pick is None:
         return NOTHING
-    return None if pick < 0 else opts[pick] if pick < len(opts) else NOTHING
+    return opts[pick] if 0 <= pick < len(opts) else NOTHING
 
 
 def wheel_select(
@@ -380,8 +415,7 @@ def wheel_select(
     if ss.get(key) not in opts:
         ss[key] = opts[index] if opts else None
     with nullcontext() if container is None or container is st else container:
-        got = wheel(label, opts, ss.get(key), key=f"{key}-wheel", format_func=format_func, placeholder=None,
-                    rows=rows, font_size=font_size)
+        got = wheel(label, opts, ss.get(key), key=f"{key}-wheel", format_func=format_func, rows=rows, font_size=font_size)
     if got is not NOTHING and got is not None:
         ss[key] = got
     return ss.get(key)

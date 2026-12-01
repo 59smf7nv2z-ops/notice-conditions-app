@@ -110,7 +110,9 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
     ss = st.session_state
     if ss.pop(f"{prefix}-clear-q", False):  # 검색 결과를 골랐으면 검색어를 비운다(입력칸을 그리기 전에만 바꿀 수 있다)
         ss[f"{prefix}-q"] = ""
-    if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss:
+    # 다른 화면에 다녀오면 Streamlit이 이 위젯들의 값을 지운다 → 지워졌으면 보관한 선택으로 다시 채운다
+    # (안 그러면 빈 '읍·면·동' 칸이 보관한 동 선택까지 비운다)
+    if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss or (s["sgg"] and f"{prefix}-all-{s['sgg']}" not in ss):
         _push(prefix, s)
     marked = set(ss.get("notice_region_codes") or [])
     rows = 5 if row else 3
@@ -123,7 +125,7 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
                 with _ctx(box):
                     i = wheel_picker.wheel(
                         f"찾은 지역 {len(hits)}곳" + (" (앞 30곳)" if len(hits) >= 30 else ""), range(len(hits)), None,
-                        key=f"{prefix}-hit-wheel-{q.strip()}", rows=3, placeholder="골라 주세요",
+                        key=f"{prefix}-hit-wheel-{q.strip()}", rows=3, hint="돌리거나 눌러 지역 고르기",
                         format_func=lambda i: hits[i].label + ("  · 동" if hits[i].bjdong_cd else ""),
                     )
                 if i is not wheel_picker.NOTHING and i is not None:
