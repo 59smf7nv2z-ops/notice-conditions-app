@@ -4,6 +4,7 @@ import json
 from datetime import date
 
 import pandas as pd
+import pytest
 
 from core import doc_parse as dp
 from core import report, targets
@@ -85,3 +86,21 @@ def test_mock_plan_fills_paragraphs_and_keeps_tables():
     assert not used and not warnings
     assert filled.blocks[1].text.startswith("[샘플]") and filled.blocks[2].rows != doc.blocks[2].rows
     assert len(filled.blocks[2].rows) == len(doc.blocks[2].rows)
+
+
+@pytest.mark.live
+def test_real_llm_fills_template_shape(monkeypatch):
+    """실제 LLM으로 보고서 틀 채우기(비용 발생). 실행: pytest -m live tests/test_report_template.py -k real_llm"""
+    from dotenv import dotenv_values
+
+    for k, v in dotenv_values().items():  # 이 테스트 안에서만 .env 값을 쓴다(다른 테스트로 새지 않게)
+        if k.startswith(("LLM_", "ANTHROPIC_", "GEMINI_")) and v:
+            monkeypatch.setenv(k, v)
+    provider = factory.get_provider("write")
+    if getattr(provider, "name", "") == "mock":
+        pytest.skip("LLM 키·모델 설정 없음")
+    doc = dp.parse("틀.docx", docx_bytes())
+    filled, warnings, used = report.plan_llm(doc, report.facts(report_input()), "한 쪽 분량으로 짧게", provider)
+    assert used and not warnings, warnings
+    assert [b.kind for b in filled.blocks] == [b.kind for b in doc.blocks]
+    assert filled.blocks[1].text != doc.blocks[1].text
