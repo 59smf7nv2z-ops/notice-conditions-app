@@ -76,5 +76,5 @@ def test_naver_map_click_and_zoom(page: Page, harness):
     page.wait_for_function("() => document.querySelector('.nm-wrap')._map.getZoom() >= 16 && document.querySelector('.nm-wrap')._markers.size > 0",
                            timeout=WAIT)
     assert page.locator(".nm-bubble").count() == 0
-    page.locator(".nm-map svg[role=img]").first.click()
+    page.locator(".nm-map svg[role=img]").first.click(force=True)  # 핀이 겹치면 맨 위 핀이 눌린다(어느 핀이든 pick)
     page.get_by_text("pick=p").wait_for(timeout=WAIT)
