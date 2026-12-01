@@ -89,7 +89,8 @@ def summary(res: nh.HuntResult | None, eval_date: date, label: str) -> None:
         return
     a = res.auto
     if res.stage == "reviewed":
-        st.success(f"공고: {label}의 {res.message} 사이드바 '공고'에서 고르세요.")
+        lines = [f"**{n.program_name or n.notice_id}** · {n.summary() or '판정 조건 없음(법정 기준)'}" for n in res.notices]
+        st.success(f"공고: {label}의 {res.message} 사이드바 '공고'에서 고르세요.  \n" + "  \n".join(lines))
         return
     if a and a.merged is not None:
         links = " · ".join(f"[{s.title[:40]}]({s.url})" for s in a.merged.sources)
@@ -151,7 +152,8 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     if res.stage == "reviewed":
         for n in res.notices:
             link = f" · [원문]({n.source_url})" if n.source_url else ""
-            st.markdown(f"- {n.program_name or n.notice_id} · 접수 {n.apply_start or '?'}~{n.apply_end or '?'}{link}")
+            when = f"접수 {n.apply_start or '?'}~{n.apply_end or '?'}" if n.apply_start or n.apply_end else "접수기간 없음"
+            st.markdown(f"- {n.program_name or n.notice_id} · {when}{link}  \n  {n.summary() or '판정 조건 없음(법정 기준)'}")
         return
     if res.stage != "search":
         return

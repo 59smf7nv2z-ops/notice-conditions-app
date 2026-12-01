@@ -440,3 +440,21 @@ def test_hunt_results_are_a_checkable_list(fakes, wheels, monkeypatch):
     assert box.value is False and not any("조건 뽑아 합치기" in b.label for b in at.button)
     box.check().run()
     assert any(b.label.startswith("고른 글 1건에서 조건 뽑아 합치기") for b in at.button)
+
+
+def test_reviewed_notice_shows_its_conditions(fakes, wheels, monkeypatch):
+    """검수된 공고가 있으면 이름만이 아니라 판정 조건도 한 줄로 보인다."""
+    from core import notice_hunter as nh
+    from core.conditions import BusinessType, NoticeConditions
+
+    n = NoticeConditions(notice_id="gj", program_name="소규모노후건축물안전점검지원 (광주)", sigungu_codes=["11110"],
+                         business_type=BusinessType.APPLY_INSPECTION, reviewed=True, min_years=40, max_area=200.0, area_bound="LT",
+                         use_filter=["주택"])
+    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("reviewed", notices=[n], message="검수된 공고 1건이 있습니다."))
+    at = open_home()
+    at.text_input(key="home-q").input("종로구").run()
+    wheels.hit(at, "종로구")
+    at.button(key="home-search").click().run()
+    assert not at.exception
+    line = "사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택"
+    assert any(line in s.value for s in at.success) and any(line in m.value for m in at.markdown)

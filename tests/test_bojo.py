@@ -27,15 +27,18 @@ DETAILS = {
            "sportCn": "관내 소규모 노후 건축물 소유자", "bsnsCn": "직권 안전점검<br>428개동"},
     "B1": {"labSfrndNm": "마포구", "manageBsnsNm": "2026년 소규모 노후건축물 안전점검", "sportCndCn": "", "sportCn": "", "bsnsCn": ""},
     "C1": {"labSfrndNm": "종로구", "manageBsnsNm": "건축사 민원상담", "sportCndCn": "", "sportCn": "", "bsnsCn": ""},
+    "6290000202440077": {"wdrLcgvNm": "전남광주통합특별시", "labSfrndNm": "전남광주통합특별시", "manageBsnsNm": "소규모노후건축물안전점검지원 (광주)",
+                         "sportCndCn": "건축물 사용승인 후 40년이 경과하고 200제곱미터 미만 주택 및 근린생활시설 지원 대상",
+                         "sportCn": "소규모 노후 건축물 소유 시민", "bsnsCn": "소규모 노후 건축물의 구조,화재 안전점검"},
 }
 
 
 def detail(request):
     q = {k: v[0] for k, v in parse_qs(request.body).items()}
-    d = DETAILS[q["manageBsnsId"]] | {"bsnsyear": q["bsnsyear"], "wdrLcgvCode": q["wdrLcgvCode"], "wdrLcgvNm": "서울특별시",
-                                      "labSfrndCode": q["labSfrndCode"], "manageBsnsId": q["manageBsnsId"],
-                                      "bsnsBeginDe": "2026.01.01.", "bsnsEndDe": "2030.12.31.", "bsnsPurpsCn": "",
-                                      "totBsnsAmount": "0", "frstRegistDt": "2026.06.10."}
+    d = {"bsnsyear": q["bsnsyear"], "wdrLcgvCode": q["wdrLcgvCode"], "wdrLcgvNm": "서울특별시",
+         "labSfrndCode": q["labSfrndCode"], "manageBsnsId": q["manageBsnsId"],
+         "bsnsBeginDe": "2026.01.01.", "bsnsEndDe": "2030.12.31.", "bsnsPurpsCn": "",
+         "totBsnsAmount": "0", "frstRegistDt": "2026.06.10."} | DETAILS[q["manageBsnsId"]]
     return 200, {}, json.dumps({"data": d})
 
 
@@ -131,7 +134,7 @@ def test_portal_record_extracts_even_if_ex_officio(portal):
     n, issues = r.extract.notice, r.extract.issues
     assert n.business_type == BusinessType.APPLY_INSPECTION  # 판정할 수 있게 신청형으로 둔다
     assert n.year == "2026" and n.notice_date is None  # AI가 읽은 연도·공고일이 아니라 사업연도
-    assert "11110" in n.sigungu_codes and len(n.sigungu_codes) == 25  # 시 본청 사업은 시 전체(구 사업과는 합치지 않는다)
+    assert n.sigungu_codes == ["11110"]  # AI가 읽은 '서울특별시'(25개 구)가 아니라 포털의 자치단체(종로구)
     assert "공고문 아님" in issues[0] and "직권 점검" in issues[1]
 
 
@@ -140,3 +143,38 @@ def test_web_candidate_still_needs_apply_type():
                      body="소규모 노후건축물 안전점검 " * 20)
     r = nh.process_source(c, Provider())
     assert r.status == "other_type" and r.extract is None
+
+
+def test_merged_province_program_stays_in_its_old_area():
+    """전남광주통합특별시 본청의 '(광주)' 사업은 사업 ID(옛 광주광역시 6290000)로 광주 5개 구에만 건다."""
+    nh._bojo_names.clear()
+    with responses.RequestsMock() as rs:
+        rs.post(LIST, body=item(2026, "6130000", "6130000", "6290000202440077", "소규모노후건축물안전점검지원 (광주)"))
+        rs.add_callback(responses.POST, DETAIL, callback=detail)
+        (c,) = nh.bojo_candidates("12210", TODAY)  # 광주 동구
+        assert c.region_codes == ["12210", "12240", "12270", "12300", "12330"] and c.score >= nh.AUTO_MIN_SCORE
+        assert nh.bojo_candidates("12110", TODAY) == []  # 목포시
+
+
+def test_transient_errors_are_retried(monkeypatch):
+    """503·'시스템오류' 화면·연결 끊김은 잠시 뒤 다시 시도해 결과를 받는다."""
+    monkeypatch.setattr(nh.time, "sleep", lambda s: None)
+    nh._bojo_names.clear()
+    with responses.RequestsMock() as rs:
+        rs.post(LIST, status=503)
+        rs.post(LIST, body="<html><title>시스템오류</title>서비스 처리 중 오류가 발생했습니다.</html>")
+        rs.post(LIST, body=item(2026, "6110000", "3000000", "A1", "소규모 노후 건축물 안전점검"))
+        rs.post(DETAIL, body=requests.ConnectionError("reset"))
+        rs.add_callback(responses.POST, DETAIL, callback=detail)
+        cands = nh.bojo_candidates("11110", TODAY)
+    assert [c.title for c in cands] == ["소규모 노후 건축물 안전점검"]
+
+
+def test_persistent_outage_names_the_reason(monkeypatch):
+    monkeypatch.setattr(nh.time, "sleep", lambda s: None)
+    nh._bojo_names.clear()
+    with responses.RequestsMock() as rs:
+        rs.post(LIST, body=requests.ReadTimeout("slow"))
+        with pytest.raises(nh.HunterError, match="응답 시간 초과"):
+            nh.bojo_candidates("11110", TODAY)
+        assert len(rs.calls) == nh.BOJO_TRIES

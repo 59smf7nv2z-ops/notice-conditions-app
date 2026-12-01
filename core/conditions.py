@@ -16,6 +16,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+def bound_text(v, bound: str, unit: str) -> str:
+    """3, 'LE', '층' → '3층 이하'. 200.0, 'LT', '㎡' → '200㎡ 미만'."""
+    return f"{v:g}{unit} {'이하' if bound == 'LE' else '미만'}" if isinstance(v, float) else f"{v}{unit} {'이하' if bound == 'LE' else '미만'}"
+
+
 class BusinessType(str, Enum):
     APPLY_INSPECTION = "APPLY_INSPECTION"  # 신청형 안전점검 지원 → 판정 대상
     EX_OFFICIO_INSPECTION = "EX_OFFICIO_INSPECTION"  # 지자체 직권 점검
@@ -143,6 +148,23 @@ class NoticeConditions(BaseModel):
         if end is None:
             return "UNKNOWN", f"접수 시작({start})만 있고 종료일을 확인할 수 없습니다. 마감 여부를 원문에서 확인하세요."
         return "OPEN", f"접수 중입니다({start or '?'} ~ {end})."
+
+    def summary(self) -> str:
+        """판정 조건 한 줄: '사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택, …'. 조건이 없으면 ''."""
+        conds = []
+        if self.min_years:
+            conds.append(f"사용승인 후 {self.min_years}년 이상")
+        elif self.built_before_year:
+            conds.append(f"{self.built_before_year}년 이전 사용승인")
+        if self.max_floors is not None:
+            conds.append(bound_text(self.max_floors, self.floors_bound, "층"))
+        if self.max_area is not None:
+            conds.append("연면적 " + bound_text(self.max_area, self.area_bound, "㎡"))
+        if self.use_filter:
+            conds.append("용도 " + ", ".join(self.use_filter))
+        if self.structure_filter:
+            conds.append("구조 " + ", ".join(self.structure_filter))
+        return " · ".join(conds)
 
     def is_judgeable(self) -> bool:
         return self.business_type == BusinessType.APPLY_INSPECTION

@@ -12,6 +12,7 @@ import streamlit as st
 
 from app import motion, region_picker, tab_hunt, tab_upload
 from core import ordinances
+from core.conditions import bound_text
 from core.ordinances import OrdinanceConditions
 
 HERO = """
@@ -31,8 +32,7 @@ def _go(section: str) -> None:
     st.rerun()
 
 
-def _bound(v, b: str, unit: str) -> str:
-    return f"{v:g}{unit} {'이하' if b == 'LE' else '미만'}" if isinstance(v, float) else f"{v}{unit} {'이하' if b == 'LE' else '미만'}"
+_bound = bound_text
 
 
 def ordinance_card(o: OrdinanceConditions | None) -> None:
@@ -67,20 +67,7 @@ def draft_card(sgg: str | None) -> None:
     if sgg and n.sigungu_codes and sgg not in n.sigungu_codes:
         return
     st.markdown(f"**추출한 공고 조건** · {n.program_name or n.notice_id} :orange-badge[미검수]")
-    conds = []
-    if n.min_years:
-        conds.append(f"사용승인 후 {n.min_years}년 이상")
-    elif n.built_before_year:
-        conds.append(f"{n.built_before_year}년 이전 사용승인")
-    if n.max_floors is not None:
-        conds.append(_bound(n.max_floors, n.floors_bound, "층"))
-    if n.max_area is not None:
-        conds.append("연면적 " + _bound(n.max_area, n.area_bound, "㎡"))
-    if n.use_filter:
-        conds.append("용도 " + ", ".join(n.use_filter))
-    if n.structure_filter:
-        conds.append("구조 " + ", ".join(n.structure_filter))
-    st.markdown(" · ".join(conds) or "판정 조건을 찾지 못했습니다(법정 기준 적용)")
+    st.markdown(n.summary() or "판정 조건을 찾지 못했습니다(법정 기준 적용)")
     state, msg = n.period_status(date.today())
     (st.success if state == "OPEN" else st.warning)(("" if state == "OPEN" else "⚠️ ") + msg)
     if draft.get("region"):

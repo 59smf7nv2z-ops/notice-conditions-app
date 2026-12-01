@@ -25,6 +25,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from functools import lru_cache
@@ -85,6 +86,7 @@ class Candidate:
     score: int = 0  # 관련도(score_candidates)
     year: int | None = None  # 글의 연도(날짜·제목·주소에서)
     body: str = ""  # 본문을 이미 받은 후보(보조금 포털 상세). 있으면 주소를 열지 않는다
+    region_codes: list[str] = field(default_factory=list)  # 적용 시군구를 이미 아는 후보(보조금 포털). AI가 읽은 지역 대신 쓴다
 
     @property
     def source_type(self) -> str:
@@ -396,6 +398,8 @@ BOJO_SIDO = {  # 포털의 시도 선택 값(행정기관코드). 광주광역�
     "제주특별자치도": "6500000", "강원특별자치도": "6530000", "전북특별자치도": "6540000",
 }
 BOJO_ITEM_RE = re.compile(r"f_labDtlbzPopup\('(\d{4})','(\d+)','(\d+)','(\w+)'")
+# 2026년 통합 전 옛 시·도 기관코드: 전남광주통합특별시 본청 사업이 어느 지역 것인지 사업 ID 앞자리로 가린다(옛 광주 = 구, 옛 전남 = 시·군)
+BOJO_LEGACY_SIDO = {"6290000": True, "6460000": False}  # 기관코드 → 구 지역인지
 _bojo_names: dict[str, str] = {}  # 자치단체 기관코드 → 이름(바뀌지 않으니 실행 중에는 기억해 상세 호출을 줄인다)
 # shortcut: 서버를 켠 뒤 첫 검색은 그 시·도 자치단체마다 상세를 한 번씩 연다(서울 약 13초). 느리면 기관코드↔시군구코드 표를 두고 selSigungu로 거른다
 
@@ -415,11 +419,40 @@ def _bojo_candidate(d: dict, today: date, own: bool) -> Candidate:
     year = int(d["bsnsyear"])
     # 구청 공고(같은 해 7~9점)보다 뒤. 올해 사업이면 자동 추출 기준(5) 이상: 이 시·군·구 사업 6, 시·도 본청 사업 5. 작년 사업은 목록에만
     score = (4 if year == today.year else 1) + (2 if own else 1)
+    codes = regions.resolve_local_gov(region)["codes"]
+    legacy = BOJO_LEGACY_SIDO.get(str(d.get("manageBsnsId", ""))[:7]) if whole else None
+    if legacy is not None:  # '소규모노후건축물안전점검지원 (광주)'가 목포·순천에 걸리지 않게
+        codes = [c for c in codes if (regions.name_of(c) or "").endswith("구") == legacy]
     m = re.match(r"(\d{4})\.(\d\d)\.(\d\d)", d.get("frstRegistDt") or "")
     share = (f"{BOJO}/bojo.do?popShareUrl=/ia/getIA006000Popup.do?&bsnsyear={d['bsnsyear']}&wdrLcgvCode={d['wdrLcgvCode']}"
              f"&labSfrndCode={d['labSfrndCode']}&manageBsnsId={d['manageBsnsId']}&pid=POPUP&title=지방보조사업정보")
     return Candidate(title=val("manageBsnsNm"), url=share, source="www.bojo.go.kr", date="-".join(m.groups()) if m else "",
-                     kind="bojo", snippet=val("sportCndCn")[:200], score=score, year=year, body=body)
+                     kind="bojo", snippet=val("sportCndCn")[:200], score=score, year=year, body=body, region_codes=codes)
+
+
+BOJO_TIMEOUT = 10
+BOJO_TRIES = 3
+
+
+def _bojo_post(session: requests.Session, path: str, data: dict, ajax: bool = False) -> requests.Response:
+    """포털 요청 하나. 일시 오류(연결 끊김·시간 초과·5xx·200으로 오는 '시스템오류' 화면)는 잠시 뒤 다시 시도한다."""
+    headers = {"User-Agent": USER_AGENT} | ({"X-Requested-With": "XMLHttpRequest"} if ajax else {})
+    err = HunterError("보조금통합포털 연결 실패")
+    for attempt in range(BOJO_TRIES):
+        if attempt:
+            time.sleep(attempt)
+        try:
+            r = session.post(f"{BOJO}{path}", headers=headers, data=data, timeout=BOJO_TIMEOUT)
+        except requests.Timeout:
+            err = HunterError("보조금통합포털 응답 시간 초과")
+            continue
+        except requests.RequestException:
+            err = HunterError("보조금통합포털 연결 실패")
+            continue
+        if r.status_code < 500 and "시스템오류" not in r.text[:2000]:
+            return r
+        err = HunterError(f"보조금통합포털 서버 오류(HTTP {r.status_code})")
+    raise err
 
 
 def bojo_candidates(region: str, today: date, session: requests.Session | None = None) -> list[Candidate]:
@@ -434,11 +467,10 @@ def bojo_candidates(region: str, today: date, session: requests.Session | None =
         return []
     name = toks[1] if len(toks) > 1 else toks[0]  # 일반구는 시 이름: '경기도 수원시 장안구' → 수원시
     session = session or requests.Session()
-    headers = {"User-Agent": USER_AGENT}
     for year in (today.year, today.year - 1):
         items: list[tuple[str, ...]] = []
         for page in range(BOJO_MAX_PAGES):
-            r = session.post(f"{BOJO}/loadBsnsDetailLab.do", headers=headers, timeout=TIMEOUT, data={
+            r = _bojo_post(session, "/loadBsnsDetailLab.do", {
                 "query": BOJO_QUERY, "realQuery": BOJO_QUERY, "collection": "bsns",
                 "startCount": page * 10, "selectYear": year, "selSido": sido,
             })
@@ -452,18 +484,21 @@ def bojo_candidates(region: str, today: date, session: requests.Session | None =
         for y, w, code, bid in dict.fromkeys(items):
             if code != w and _bojo_names.get(code, name) != name:
                 continue  # 이미 아는 다른 시·군·구
-            r = session.post(f"{BOJO}/ca/retrieveLabDtlbzDetailAjax.do", timeout=TIMEOUT,
-                             headers=headers | {"X-Requested-With": "XMLHttpRequest"},
-                             data={"bsnsyear": y, "wdrLcgvCode": w, "labSfrndCode": code, "manageBsnsId": bid})
+            r = _bojo_post(session, "/ca/retrieveLabDtlbzDetailAjax.do",
+                           {"bsnsyear": y, "wdrLcgvCode": w, "labSfrndCode": code, "manageBsnsId": bid}, ajax=True)
             try:
                 d = r.json()["data"]
             except (ValueError, KeyError, TypeError):
                 continue  # 상세를 못 읽은 사업은 건너뛴다
+            if not isinstance(d, dict):
+                continue
             _bojo_names[code] = d.get("labSfrndNm") or ""
             text = " ".join(str(d.get(k) or "") for k in ("manageBsnsNm", "bsnsPurpsCn", "bsnsCn", "sportCndCn", "sportCn"))
             own = _bojo_names[code] == name  # 세종은 시·도가 곧 지역
             if (own or code == w) and RELEVANT_RE.search(text) and "점검" in text:
-                out.append(_bojo_candidate(d, today, own))
+                c = _bojo_candidate(d, today, own)
+                if not (re.fullmatch(r"\d{5}", region) and c.region_codes and region not in c.region_codes):
+                    out.append(c)  # 시·도 본청 사업이라도 이 시·군·구에 해당하지 않으면 뺀다
         if out:
             return sorted(out, key=lambda c: c.score, reverse=True)
     return []
@@ -560,7 +595,8 @@ def extract_from_candidate(cand: Candidate, provider: LLMProvider, session: requ
         return page, c, None
     if cand.kind == "bojo":
         # 회차는 사업연도로 본다(합칠 때 공고일·연도를 씀). 보조사업 정보에는 공고일이 없다
-        r.notice = r.notice.model_copy(update={"year": str(cand.year), "notice_date": None})
+        r.notice = r.notice.model_copy(update={"year": str(cand.year), "notice_date": None,
+                                               **({"sigungu_codes": cand.region_codes} if cand.region_codes else {})})
         r.issues.insert(0, "보조금통합포털 지방보조사업 정보에서 뽑은 조건입니다(공고문 아님). 접수기간·신청방법은 구청 공고로 확인하세요")
         if c.business_type == BusinessType.EX_OFFICIO_INSPECTION:
             r.issues.insert(1, "직권 점검 사업으로 분류됐습니다(지자체가 대상을 고름). 대상 건축물 조건으로만 참고하세요")
@@ -713,8 +749,8 @@ def hunt(
         note = f"네이버 검색을 쓸 수 없습니다({e}). "
     try:  # 키가 필요 없는 보조금 포털은 네이버가 안 돼도 찾는다. 포털 장애로 네이버 결과까지 잃지 않게 실패는 안내만
         bojo = bojo_candidates(region, today, session)
-    except (HunterError, requests.RequestException):
-        bojo, note = [], note + "보조금통합포털 검색에 실패했습니다. "
+    except (HunterError, requests.RequestException) as e:
+        bojo, note = [], note + f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
     cands = sorted(cands + bojo, key=lambda c: c.score, reverse=True)  # 같은 점수는 네이버 글이 앞(안정 정렬)
     if not cands:
         return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance))
