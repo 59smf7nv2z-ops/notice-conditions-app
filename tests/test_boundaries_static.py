@@ -39,6 +39,14 @@ def test_simplify_never_drops_rings():
     assert len(out) >= 4 and out[0] == out[-1]
 
 
+
+def test_simplify_drops_specks_but_keeps_largest_part():
+    big, speck = circle(), circle(20, 0.0002, lat=37.5, lng=126.5)  # 반지름 약 20m 섬
+    out = b.simplify(fc(big, speck))["features"][0]["geometry"]["coordinates"]
+    assert len(out) == 1  # 작은 섬은 버린다
+    only = b.simplify(fc(speck))["features"][0]["geometry"]["coordinates"]
+    assert len(only) == 1  # 조각이 하나뿐이면 작아도 남긴다
+
 @responses.activate
 def test_static_file_preferred_over_api(tmp_path, monkeypatch):
     monkeypatch.setattr(b, "STATIC_DIR", tmp_path)
@@ -63,5 +71,5 @@ def test_static_file_preferred_over_api(tmp_path, monkeypatch):
 
 def test_boundary_files_within_budget():
     files = list((ROOT / "data" / "boundaries").glob("*.geojson"))
-    assert all(f.stat().st_size <= 300_000 for f in files), [f.name for f in files if f.stat().st_size > 300_000]
-    assert sum(f.stat().st_size for f in files) <= 15_000_000
+    assert all(f.stat().st_size <= 120_000 for f in files), [f.name for f in files if f.stat().st_size > 120_000]
+    assert sum(f.stat().st_size for f in files) <= 15 * 1024 * 1024  # 만들기 스크립트가 보고하는 단위(MiB)와 같게

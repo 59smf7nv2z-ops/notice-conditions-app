@@ -162,9 +162,22 @@ def _simplify_ring(ring: list, tolerance_m: float, digits: int) -> list:
     return out
 
 
+def _area_m2(ring: list) -> float:
+    lat0 = sum(p[1] for p in ring) / len(ring)
+    kx, ky = 111_320 * math.cos(math.radians(lat0)), 110_540
+    return abs(sum(x1 * kx * y2 * ky - x2 * kx * y1 * ky for (x1, y1), (x2, y2) in zip(ring, ring[1:]))) / 2
+
+
 def simplify(fc: dict, tolerance_m: float = 10.0, digits: int = 5) -> dict:
-    """FeatureCollection(Polygon/MultiPolygon)을 단순화한 사본. 링 하나도 버리지 않는다."""
+    """FeatureCollection(Polygon/MultiPolygon)을 단순화한 사본.
+
+    지도에서 보이지 않을 만큼 작은 조각((5×허용 오차)² 미만: 10m면 50m×50m)은 버린다: 구멍, 그리고 여러 조각 중 작은 섬.
+    다각형마다 가장 큰 조각은 크기와 상관없이 남긴다(경계가 사라지지 않게).
+    """
+    min_area = (5 * tolerance_m) ** 2
+
     def poly(rings):
+        rings = rings[:1] + [h for h in rings[1:] if _area_m2(h) >= min_area]
         return [_simplify_ring(r, tolerance_m, digits) for r in rings]
 
     feats = []
@@ -173,7 +186,10 @@ def simplify(fc: dict, tolerance_m: float = 10.0, digits: int = 5) -> dict:
         if g.get("type") == "Polygon":
             g = {"type": "Polygon", "coordinates": poly(g["coordinates"])}
         elif g.get("type") == "MultiPolygon":
-            g = {"type": "MultiPolygon", "coordinates": [poly(p) for p in g["coordinates"]]}
+            parts = g["coordinates"]
+            big = max(range(len(parts)), key=lambda i: _area_m2(parts[i][0])) if parts else 0
+            kept = [p for i, p in enumerate(parts) if i == big or _area_m2(p[0]) >= min_area]
+            g = {"type": "MultiPolygon", "coordinates": [poly(p) for p in kept]}
         feats.append({"type": "Feature", "properties": f.get("properties", {}), "geometry": g})
     return {"type": "FeatureCollection", "features": feats}
 

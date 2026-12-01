@@ -1,7 +1,7 @@
 """법정동 경계 경량 GeoJSON 만들기: 브이월드 2D데이터 API → 단순화(약 10m) → data/boundaries/{시군구코드}.geojson.
 
 출처: 국토교통부 브이월드 2D데이터 API(공공데이터포털 '공공저작물 출처표시(공공누리 제1유형)', 2026-12-01 확인).
-지도에 '경계: 브이월드' 출처를 표기한다. 파일당 300KB·전체 15MB를 넘으면 허용 오차를 키워 다시 만든다.
+지도에 '경계: 브이월드' 출처를 표기한다. 파일이 100KB를 넘으면 허용 오차를 1.5배씩 키워(최대 80m) 다시 만든다.
 
 사용:
   .venv/bin/python scripts/build_boundaries.py --sgg 11110 11140 --dry-run   # 크기만 보고(파일을 쓰지 않음)
@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from core import boundaries, ordinances, regions  # noqa: E402
 from core.notices import load_notices  # noqa: E402
 
-FILE_BUDGET = 300_000
+FILE_BUDGET = 100_000  # 전체 15MB 안에 들게(섬이 많은 군도 허용 오차를 키워 줄인다)
 
 
 def build(sigungu_cd: str, tolerance_m: float) -> bytes:
