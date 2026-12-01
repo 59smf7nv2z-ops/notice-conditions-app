@@ -517,8 +517,10 @@ def evaluate(
     notice_primary = notice is not None
     ord_numbers = bool(ordinance and ordinance.has_scale_numbers())
 
+    df = df.reset_index(drop=True)
     if "structure_std" not in df.columns or "use_std" not in df.columns:
         df = normalize.normalize_df(df).df
+        df = df.reset_index(drop=True)
 
     out_cols: dict[str, list] = {
         k: []
@@ -536,7 +538,9 @@ def evaluate(
             "notes",
         )
     }
-    for row in df.to_dict("records"):
+    n = len(df)
+    records = [df.iloc[i].to_dict() for i in range(n)]
+    for row in records:
         age = age_years(row.get("useAprDay"), primary_table.age_ref)
         if not options.include_annex and "부속" in _str(row.get("mainAtchGbCdNm")):
             status, codes = NOT_ELIGIBLE, ["ANNEX_BUILDING"]
@@ -559,10 +563,14 @@ def evaluate(
         out_cols["age_years"].append(age)
         out_cols["primary_table"].append(primary_table.label)
         out_cols["notes"].append(primary_table.notes + (secondary_table.notes if secondary_table else []) + warnings)
-    result = df.copy()
-    for k, v in out_cols.items():
-        result[k] = pd.Series(v, index=result.index, dtype="Int64" if k == "age_years" else "object")
-    return result
+    extra = pd.DataFrame(out_cols)
+    if "age_years" in extra.columns:
+        extra["age_years"] = extra["age_years"].astype("Int64")
+    base = df.reset_index(drop=True)
+    drop = [c for c in extra.columns if c in base.columns]
+    if drop:
+        base = base.drop(columns=drop)
+    return pd.concat([base, extra], axis=1)
 
 
 def status_counts(result: pd.DataFrame) -> dict[str, int]:

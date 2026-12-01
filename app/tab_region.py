@@ -1,20 +1,67 @@
-"""탭2 지역 일괄 대조: 조회·판정, 통계, 결과표, 건물 상세, 내보내기."""
+"""② 후보 목록·지도: 조회·판정, 대조표(복수 선택), 상태별 핀, 내보내기."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
-from app import cache_view, officer
 from app.state import Ctx
-from core import building_api
-from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
+from core import building_api, geocode
+from core.building_cache import upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, STATUS_LABEL
 from core.export import ExportSummary, export_filename, result_table, to_csv_bytes, to_excel_bytes
 from core.pipeline import RegionResult, run_region
 
 STATUS_ORDER = ["CANDIDATE", "NEEDS_CHECK", "ORDINANCE_ONLY", "NOT_ELIGIBLE"]
+
+
+def _building_ids(df: pd.DataFrame) -> list[str]:
+    """표 행과 1:1인 대장PK. 한 필지에 동이 여러 개여도 건물마다 다르다."""
+    if df.empty or "mgmBldrgstPk" not in df.columns:
+        return []
+    return df["mgmBldrgstPk"].fillna("").astype(str).tolist()
+
+
+def _clear_table_widgets() -> None:
+    """이전 조회·필터의 data_editor 잔여 상태를 지운다(행 수 불일치 방지)."""
+    for k in list(st.session_state.keys()):
+        if str(k).startswith("table-") or str(k).startswith("map-ed-"):
+            del st.session_state[k]
+
+
+def _reset_map_editor() -> None:
+    """지도 핀·전체 선택처럼 표 밖에서 picks가 바뀌면 체크 위젯을 버린다."""
+    for k in list(st.session_state.keys()):
+        if str(k).startswith("map-ed-"):
+            del st.session_state[k]
+
+
+def _pk_list(table: pd.DataFrame) -> list[str]:
+    if table.empty or "대장PK" not in table.columns:
+        return [""] * len(table)
+    col = table["대장PK"]
+    if isinstance(col, pd.DataFrame):
+        col = col.iloc[:, 0]
+    return col.fillna("").astype(str).tolist()
+
+
+def _with_map_checks(table: pd.DataFrame, picks: set) -> pd.DataFrame:
+    """대조표 행 수와 같은 길이의 '지도에 표시' 열을 붙인다. insert를 쓰지 않는다."""
+    out = table.reset_index(drop=True).copy()
+    n = len(out)
+    picks = {str(p) for p in picks}
+    pks = _pk_list(out)
+    if len(pks) != n:
+        pks = (pks + [""] * n)[:n]
+    flag = [pks[i] in picks for i in range(n)]
+    data = {"지도에 표시": flag}
+    for c in out.columns:
+        if c == "지도에 표시":
+            continue
+        vals = out[c].tolist()
+        data[c] = (list(vals) + [None] * n)[:n]
+    return pd.DataFrame(data)
 
 
 def banners(ctx: Ctx) -> None:
@@ -138,69 +185,8 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return _run(ctx, view, fetch=False), view
 
 
-def _lookup_badge(source: str) -> None:
-    if source == "cache":
-        st.markdown(":orange-badge[⚡ 저장된 데이터 (API 호출 0건)]")
-    else:
-        st.markdown(":blue-badge[🌐 공공데이터 API에서 새로 조회]")
-
-
-def _building_lookup(ctx: Ctx) -> None:
-    """관할 LAWD_CD 기준 단건 조회 (SQLite cache-aside)."""
-    session = officer.get()
-    st.subheader("건물 단건 조회")
-    if not session:
-        st.info("왼쪽 또는 처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
-        return
-    lawd = session["lawd_cd"]
-    st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
-    cache_view.render(lawd, label=session["jurisdiction_name"], key_prefix="region-cache")
-    st.text_input("지번주소", placeholder="예: 청운동 12-3", key="building-q")
-    if st.button("건물 조회", key="building-search"):
-        st.session_state.pop("building_lookup", None)  # 이전 결과가 남지 않게
-        try:
-            found = search_building(lawd, str(st.session_state.get("building-q") or ""))
-        except (ValueError, BuildingNotFound) as e:
-            st.error(str(e))
-        except building_api.BuildingApiError as e:
-            st.error(f"조회에 실패했습니다. {e}")
-        except Exception:  # 오류 원문에는 키가 섞일 수 있어 보여 주지 않는다
-            st.error("조회에 실패했습니다. 인터넷 연결과 API 키 설정을 확인한 뒤 다시 시도해 주세요.")
-        else:
-            st.session_state["building_lookup"] = found.as_dict()
-    hit = st.session_state.get("building_lookup")
-    if not hit:
-        return
-    _lookup_badge(hit["source"])
-    st.markdown(f"**조회한 지번의 건물 {len(hit['rows'])}건**")
-
-    def shown(v, unit: str = "") -> str:
-        return "없음" if v is None or v == "" else f"{v}{unit}"
-
-    st.dataframe(
-        pd.DataFrame(
-            [
-                {
-                    "주소": r["address"],
-                    "동·건물명": shown(r["dong_name"]),
-                    "경과연수": shown(r["building_age"], "년"),
-                    "지상 층수": shown(r["total_floors"], "층"),
-                    "연면적(㎡)": shown(r["total_area"]),
-                    "주용도": shown(r["main_purpose"]),
-                    "구조": shown(r["structure"]),
-                    "저장시각": r["created_at"],
-                }
-                for r in hit["rows"]
-            ]
-        ),
-        hide_index=True,
-        width="stretch",
-    )
-
-
 def render(ctx: Ctx) -> RegionResult | None:
     banners(ctx)
-    _building_lookup(ctx)
     if not ctx.bjdong_cds:
         st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
         return None
@@ -250,6 +236,13 @@ def render(ctx: Ctx) -> RegionResult | None:
                     st.caption(f"{ctx.bjdong_names.get(b, b)}: {why}")
                 st.caption("공공데이터포털 건축물대장 서비스가 잠시 응답하지 않을 때가 있습니다. 잠시 뒤 '조회·판정'을 다시 눌러 보세요.")
         st.toast(f"건축물대장 조회 {res.api_calls}회")
+        _clear_table_widgets()
+        st.session_state["result_seq"] = st.session_state.get("result_seq", 0) + 1
+        st.session_state["map_picks"] = set(_building_ids(res.df))
+        st.session_state["map_picks_ready"] = True
+        st.session_state["map_pick"] = st.session_state["map_focus"] = None
+        st.session_state["map_table_sel"] = None
+        st.rerun()
 
     if not queried:
         st.caption("‘조회·판정’을 누르면 대장 조회와 판정을 한 번에 합니다.")
@@ -271,18 +264,68 @@ def render(ctx: Ctx) -> RegionResult | None:
 
     picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=STATUS_LABEL.get)
     df = res.df[res.df["status"].isin(picked)].reset_index(drop=True)
-    table = result_table(df)
-    event = st.dataframe(
-        table,
+    if not st.session_state.get("map_picks_ready"):
+        st.session_state["map_picks"] = set(_building_ids(res.df))
+        st.session_state["map_picks_ready"] = True
+    st.session_state.setdefault("map_picks", set())
+
+    table = _with_map_checks(result_table(df), st.session_state["map_picks"])
+    ids = _pk_list(table)
+    b1, b2, cap = st.columns([1, 1, 3])
+    if b1.button("전체 선택", key="map-select-all", disabled=table.empty):
+        st.session_state["map_picks"] = set(ids)
+        st.session_state["map_pick"] = st.session_state["map_focus"] = ids[0] if ids else None
+        _reset_map_editor()
+        st.rerun()
+    if b2.button("전체 해제", key="map-clear-all"):
+        st.session_state["map_picks"] = set()
+        st.session_state["map_pick"] = st.session_state["map_focus"] = None
+        _reset_map_editor()
+        st.rerun()
+    n_sel = len(st.session_state["map_picks"])
+    cap.caption(f"지도에 표시 {n_sel}건 · 맨 앞 체크를 누르면 바로 켜지거나 꺼집니다")
+
+    st.markdown("**대조표** (맨 앞 체크로 지도에 표시할 건물을 고릅니다)")
+    n = len(table)
+    cols = {}
+    for c in table.columns:
+        vals = table[c].tolist() if not isinstance(table[c], pd.DataFrame) else table[c].iloc[:, 0].tolist()
+        cols[str(c)] = (list(vals) + [None] * n)[:n]
+    if "지도에 표시" in cols:
+        cols["지도에 표시"] = [bool(v) for v in cols["지도에 표시"]]
+    display = pd.DataFrame(cols)
+    ed_key = f"map-ed-{st.session_state.get('result_seq', 0)}-{ctx.sigungu_cd}-{n}-{hash(tuple(ids))}"
+    base_key = f"{ed_key}-base"
+    # 편집 중에는 표 원본을 바꾸지 않는다. 바꾸면 클릭이 칸 선택(빨간 테두리)만 되고 값이 안 바뀐다.
+    if base_key not in st.session_state:
+        st.session_state[base_key] = display
+    edited = st.data_editor(
+        st.session_state[base_key],
         hide_index=True,
-        use_container_width=True,
-        on_select="rerun",
-        selection_mode="single-row",
-        key=f"table-{ctx.sigungu_cd}",
+        width="stretch",
+        num_rows="fixed",
+        disabled=[c for c in display.columns if c != "지도에 표시"],
+        column_config={
+            "지도에 표시": st.column_config.CheckboxColumn("지도", width="small"),
+        },
+        key=ed_key,
     )
-    rows = event.selection.rows if event and event.selection else []
-    if rows:
-        detail_panel(df.iloc[rows[0]])
+    flags = edited["지도에 표시"].tolist() if (not edited.empty and "지도에 표시" in edited.columns) else []
+    if len(flags) != n:
+        flags = (list(flags) + [False] * n)[:n]
+    visible = set(ids)
+    checked = {ids[i] for i in range(n) if flags[i]}
+    new_picks = (st.session_state.get("map_picks") or set()) - visible | checked
+    if new_picks != st.session_state.get("map_picks"):
+        st.session_state["map_picks"] = new_picks
+        if checked:
+            st.session_state["map_pick"] = st.session_state["map_focus"] = next(iter(checked))
+        elif st.session_state.get("map_pick") not in new_picks:
+            st.session_state["map_pick"] = st.session_state["map_focus"] = next(iter(new_picks), None)
+
+    from app import map_view  # 순환 import 방지(map_view가 detail_panel을 가져감)
+
+    map_view.render(ctx, res, filtered=df)
 
     with st.expander("분류하지 못한 구조·용도, 조회 실패한 동, 경고"):
         st.write("분류하지 못한 구조(대장 값: 건수)", dict(res.unmapped_structures) or "없음")

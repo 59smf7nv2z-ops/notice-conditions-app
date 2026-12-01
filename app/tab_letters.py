@@ -303,7 +303,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         "전화번호·이메일 주소는 이 시스템에 없어, 파일의 빈칸에 내부 자료를 연결해 쓰세요."
     )
     if res is None or res.df.empty:
-        st.info("'지역 일괄 대조' 화면에서 먼저 '조회·판정'을 누르세요.")
+        st.info("'2 후보 목록·지도'에서 먼저 '조회·판정'을 누르세요.")
         return
     closed = letters.closed_line(ctx.notice, ctx.eval_date)
     if closed:

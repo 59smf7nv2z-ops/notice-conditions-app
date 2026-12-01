@@ -203,18 +203,27 @@ def geocode_buildings(
     return result
 
 
+_MISSING = object()
+
+
 def attach_coords(df: pd.DataFrame, cache: dict) -> pd.DataFrame:
     """parcel_key, lat, lng, geo_status('OK' | '좌표 없음' | '미조회') 컬럼을 붙인 사본."""
-    out = df.copy()
-    keys = [parcel_key(r) for r in out.to_dict("records")]
-    out["parcel_key"] = keys
-    lat, lng, st = [], [], []
-    for k in keys:
-        if k not in cache:
-            lat.append(None), lng.append(None), st.append("미조회")
-        elif cache[k] is None:
-            lat.append(None), lng.append(None), st.append("좌표 없음")
+    out = df.reset_index(drop=True).copy()
+    n = len(out)
+    keys, lat, lng, geo = [], [], [], []
+    for i in range(n):
+        k = parcel_key(out.iloc[i])
+        keys.append(k)
+        hit = cache.get(k, _MISSING)
+        if hit is _MISSING:
+            lat.append(None), lng.append(None), geo.append("미조회")
+        elif hit is None:
+            lat.append(None), lng.append(None), geo.append("좌표 없음")
         else:
-            lat.append(cache[k]["lat"]), lng.append(cache[k]["lng"]), st.append("OK")
-    out["lat"], out["lng"], out["geo_status"] = lat, lng, st
-    return out
+            lat.append(hit["lat"]), lng.append(hit["lng"]), geo.append("OK")
+    data = {c: out[c].tolist() for c in out.columns}
+    data["parcel_key"] = keys
+    data["lat"] = lat
+    data["lng"] = lng
+    data["geo_status"] = geo
+    return pd.DataFrame(data)

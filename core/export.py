@@ -54,11 +54,17 @@ COLUMNS: list[tuple[str, callable]] = [
 
 def result_table(df: pd.DataFrame) -> pd.DataFrame:
     """판정 결과 → 내보내기용 표(한국어 컬럼)."""
-    rows = [{name: fn(r) for name, fn in COLUMNS} for r in df.to_dict("records")]
-    out = pd.DataFrame(rows, columns=[c for c, _ in COLUMNS])
-    if "test_mode" in df.columns and df["test_mode"].any():
-        out.insert(0, "시험용", "시험용(다른 지역 공고)")
-    return out
+    src = df.reset_index(drop=True)
+    n = len(src)
+    records = src.to_dict("records")
+    if len(records) != n:
+        records = [src.iloc[i].to_dict() for i in range(n)]
+    rows = [{name: fn(r) for name, fn in COLUMNS} for r in records]
+    names = [c for c, _ in COLUMNS]
+    data = {name: [row[name] for row in rows] for name in names} if rows else {name: [] for name in names}
+    if "test_mode" in src.columns and n and bool(src["test_mode"].any()):
+        data = {"시험용": ["시험용(다른 지역 공고)"] * n, **data}
+    return pd.DataFrame(data)
 
 
 def to_csv_bytes(df: pd.DataFrame) -> bytes:

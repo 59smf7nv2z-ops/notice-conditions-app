@@ -41,6 +41,7 @@ def test_login_needs_configured_credentials(monkeypatch):
     monkeypatch.setenv("APP_PASSWORD", "test-only-pw")
     assert officer.check("tester", "test-only-pw")
     assert not officer.check("tester", "wrong") and not officer.check("other", "test-only-pw")
+    assert not officer.check("tester", "")  # 새로고침 뒤 비밀번호 칸이 비면 실패
 
 
 def test_nothing_runs_before_login(monkeypatch):

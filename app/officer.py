@@ -23,7 +23,7 @@ def credentials() -> tuple[str, str] | None:
     """설정한 (ID, 비밀번호). 하나라도 비어 있으면 None → 아무도 로그인할 수 없다."""
     load_dotenv(ENV_FILE)
     oid = (os.environ.get("APP_ID") or "").strip()
-    pw = os.environ.get("APP_PASSWORD") or ""
+    pw = (os.environ.get("APP_PASSWORD") or "").strip()
     return (oid, pw) if oid and pw else None
 
 
@@ -31,8 +31,12 @@ def check(officer_id: str, password: str) -> bool:
     saved = credentials()
     if saved is None:
         return False
-    same_id = hmac.compare_digest((officer_id or "").strip().encode(), saved[0].encode())
-    same_pw = hmac.compare_digest((password or "").encode(), saved[1].encode())
+    typed_id = (officer_id or "").strip().encode()
+    typed_pw = (password or "").strip().encode()
+    saved_id, saved_pw = saved[0].encode(), saved[1].encode()
+    # 길이가 다르면 compare_digest가 바로 False. 새로고침 뒤 비밀번호 칸이 비면 여기로 온다.
+    same_id = hmac.compare_digest(typed_id, saved_id)
+    same_pw = hmac.compare_digest(typed_pw, saved_pw)
     return same_id and same_pw
 
 
@@ -93,38 +97,42 @@ def render(container, *, key_prefix: str, apply_region: bool = True) -> dict | N
     if credentials() is None:
         box.error("로그인 설정이 없습니다. 관리자가 APP_ID와 APP_PASSWORD를 설정한 뒤 앱을 다시 켜야 합니다.")
         return None
-    officer_id = box.text_input("담당자 ID", key=f"{key_prefix}-id", placeholder="담당자 ID")
-    password = box.text_input("비밀번호", type="password", key=f"{key_prefix}-pw")
+    # 폼으로 묶지 않으면 시·군·구를 고를 때 화면이 다시 그려지면서 비밀번호가 비고,
+    # 맞는 비밀번호를 쳤어도 빈 값과 비교해 '맞지 않습니다'가 난다.
+    with box.form(f"{key_prefix}-form", border=False):
+        officer_id = st.text_input("담당자 ID", key=f"{key_prefix}-id", placeholder="담당자 ID", autocomplete="username")
+        password = st.text_input("비밀번호", type="password", key=f"{key_prefix}-pw", autocomplete="current-password")
+        st.markdown("**관할 지자체명**")
+        sidos = regions.list_sido()
+        if not sidos:
+            st.error("법정동코드 목록을 읽지 못했습니다.")
+            return None
+        sido = st.selectbox(
+            "시·도",
+            sidos,
+            index=_default_index(sidos, "서울특별시"),
+            key=f"{key_prefix}-sido",
+        )
+        items = regions.list_sigungu(sido)
+        if not items:
+            st.warning("이 시·도에 선택할 시·군·구가 없습니다.")
+            return None
+        displays = [d for _, d in items]
+        display = st.selectbox(
+            "시·군·구",
+            displays,
+            index=_default_index(displays, "종로구", displays[0]),
+            key=f"{key_prefix}-sgg-{sido}",
+        )
+        lawd_cd = next(c for c, d in items if d == display)
+        jurisdiction_name = _full_name(sido, display)
+        st.info(f"💡 자동 적용된 관할 코드: {lawd_cd}")
+        submitted = st.form_submit_button("로그인", type="primary", key=f"{key_prefix}-login")
 
-    box.markdown("**관할 지자체명**")
-    sidos = regions.list_sido()
-    if not sidos:
-        box.error("법정동코드 목록을 읽지 못했습니다.")
-        return None
-    sido = box.selectbox(
-        "시·도",
-        sidos,
-        index=_default_index(sidos, "서울특별시"),
-        key=f"{key_prefix}-sido",
-    )
-    items = regions.list_sigungu(sido)
-    if not items:
-        box.warning("이 시·도에 선택할 시·군·구가 없습니다.")
-        return None
-    displays = [d for _, d in items]
-    display = box.selectbox(
-        "시·군·구",
-        displays,
-        index=_default_index(displays, "종로구", displays[0]),
-        key=f"{key_prefix}-sgg-{sido}",
-    )
-    lawd_cd = next(c for c, d in items if d == display)
-    jurisdiction_name = _full_name(sido, display)
-    box.info(f"💡 자동 적용된 관할 코드: {lawd_cd}")
-
-    if box.button("로그인", key=f"{key_prefix}-login", type="primary"):
-        if not check(officer_id, password):
-            box.error("ID 또는 비밀번호가 맞지 않습니다.")
+    if submitted:
+        typed_pw = password or st.session_state.get(f"{key_prefix}-pw") or ""
+        if not check(officer_id, typed_pw):
+            box.error("ID 또는 비밀번호가 맞지 않습니다. 비밀번호를 다시 입력한 뒤 로그인을 누르세요.")
             return None
         parsed = parse(officer_id, jurisdiction_name, lawd_cd)
         if isinstance(parsed, str):

@@ -45,6 +45,21 @@ def fakes(monkeypatch):
     monkeypatch.setattr(building_api, "api_key", lambda: "TEST")
     monkeypatch.setattr(boundaries, "sigungu_boundary", lambda *a, **k: square)
     monkeypatch.setattr(boundaries, "emd_boundaries", lambda *a, **k: square)
+
+    from core import geocode as geocode_mod
+
+    def fake_geocode(df, cache, statuses=None, **_k):
+        statuses = statuses or geocode_mod.DEFAULT_STATUSES
+        r = geocode_mod.GeocodeResult()
+        for row in geocode_mod.targets(df, statuses).to_dict("records"):
+            k = geocode_mod.parcel_key(row)
+            if k not in cache:
+                cache[k] = {"lat": 37.58, "lng": 126.97, "type": "parcel"}
+                r.found += 1
+                r.calls += 1
+        return r
+
+    monkeypatch.setattr(geocode_mod, "geocode_buildings", fake_geocode)
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     from core import notice_hunter
     monkeypatch.setattr(notice_hunter, "search_candidates", lambda *a, **k: ([], 0))  # 네이버 검색 호출 없음
@@ -227,6 +242,12 @@ def test_query_judge_and_rerun_without_refetch(fakes):
     at.run()  # 다시 그려도 재조회하지 않음
     assert fakes == ["10100"] and not at.exception
     assert any(d.label == "Excel 내려받기" for d in at.download_button)
+    assert any("대조표" in m.value for m in at.markdown)
+    assert any(b.label == "전체 선택" for b in at.button)
+    assert any(b.label == "전체 해제" for b in at.button)
+    assert any("지도에 표시" in m.value for m in at.markdown)
+    assert any("체크" in c.value for c in at.caption)
+    assert at.get("data_editor")
 
 
 def test_letters_and_map_sections_use_session_result(fakes):
@@ -237,10 +258,13 @@ def test_letters_and_map_sections_use_session_result(fakes):
     assert any("문자용 CSV" in d.label for d in at.download_button)
     assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
-    assert at.segmented_control[0].value == "region"
-    at.segmented_control[0].set_value("map").run()
-    assert not at.exception
-    assert any("지도 좌표 가져오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
+    assert not at.exception and not at.segmented_control
+    assert any("대조표" in m.value for m in at.markdown)
+    assert any(b.label == "전체 선택" for b in at.button)
+    assert any(b.label == "전체 해제" for b in at.button)
+    assert any("지도에 표시" in m.value for m in at.markdown)
+    assert any("체크" in c.value for c in at.caption)
+    assert at.get("data_editor")
     assert fakes == ["10100"]
 
 
@@ -286,11 +310,43 @@ def test_letters_edit_template(fakes):
     assert "{문의처}" in box().value and not at.error and not at.exception
 
 
+def _map_table(at):
+    widgets = list(at.get("data_editor") or []) + list(at.dataframe)
+    for d in widgets:
+        val = getattr(d, "value", None)
+        if val is not None and "지도에 표시" in getattr(val, "columns", []):
+            return val
+    return None
+
+
+def test_map_select_all_and_clear(fakes):
+    at = run_query(open_work())
+    assert len(at.session_state["map_picks"]) >= 2  # 판정 직후 여러 건이 지도에 표시
+    checks = _map_table(at)["지도에 표시"].tolist()
+    assert sum(bool(v) for v in checks) >= 2
+    next(b for b in at.button if b.label == "전체 해제").click().run()
+    assert not at.exception and at.session_state["map_picks"] == set()
+    assert not any(_map_table(at)["지도에 표시"].tolist())
+    next(b for b in at.button if b.label == "전체 선택").click().run()
+    assert not at.exception and len(at.session_state["map_picks"]) >= 2
+    assert sum(bool(v) for v in _map_table(at)["지도에 표시"].tolist()) >= 2
+
+
+def test_map_requery_does_not_raise_on_row_count_change(fakes):
+    """조회를 두 번 해도 표 행 수 불일치로 죽지 않는다."""
+    at = run_query(open_work())
+    assert not at.exception
+    run_query(at)
+    assert not at.exception and _map_table(at) is not None
+    assert len(_map_table(at)) == len(_map_table(at)["지도에 표시"])
+
+
 def test_work_sections_have_no_notice_tab(fakes):
     at = open_work()
-    assert at.segmented_control[0].options == ["지역 일괄 대조", "지도"]
-    assert at.segmented_control[0].value == "region"
+    assert not at.segmented_control
     assert at.button(key="step-2-cur").proto.type == "primary" and not at.button(key="step-3").disabled
+    assert not any("건물 단건 조회" in (getattr(b, "label", "") or "") for b in at.button)
+    assert not any("건물 단건 조회" in (getattr(m, "value", "") or "") for m in at.markdown)
 
 
 def test_missing_building_key_shows_error(fakes, monkeypatch):
