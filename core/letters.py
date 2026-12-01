@@ -5,7 +5,7 @@
 - 내장 틀 3종(어르신 맞춤형 / 공식 행정문서형 / 알림톡·SMS형). LLM 없이도 동작한다.
 - 틀 검증: 허용 목록 밖 자리표시자 금지, 틀 안에 직접 쓴 수치(숫자+㎡/년/층 등) 금지, 확정 표현 금지,
   마지막 줄 '발송 전 담당자 검토'.
-- 수신자는 '{지번주소} 건축물 소유자(관리자)'. 소유자 성명·연락처는 이 시스템에 없다.
+- 수신자는 '{{지번주소}} 건축물 소유자(관리자)'. 소유자 성명·연락처는 이 시스템에 없다.
 """
 
 from __future__ import annotations
@@ -44,86 +44,88 @@ REVIEW_LINE = "※ 이 안내문은 시스템 초안입니다. 발송 전 담당
 SMS_LIMIT_BYTES = 90
 MISSING = "(공고 확인 필요)"
 
-_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+_PLACEHOLDER_RE = re.compile(r"\{\{([^{}]*)\}\}")  # 자리표시자는 {{이름}}
+_ANY_RE = re.compile(r"\{\{([^{}]*)\}\}|\{([^{}]*)\}")  # 옛 틀의 {이름}도 읽는다
+ALIASES = {"주소": "지번주소"}
 _NUMBER_UNIT_RE = re.compile(r"\d[\d,.]*\s*(㎡|m²|m2|제곱미터|평|년|층|세대|가구|원|%|개소)")
 _ASSERTIVE = ("선정되었습니다", "선정 대상입니다", "지원 대상입니다", "확정되었습니다", "반드시 지원")
 
 BUILTIN: dict[str, str] = {
-    "elder": """{발신기관}에서 알려 드립니다
+    "elder": """{{발신기관}}에서 알려 드립니다
 
-수신: {지번주소} 건축물 소유자(관리자)님
+수신: {{지번주소}} 건축물 소유자(관리자)님
 
-안녕하세요. 오래된 건물이 안전한지 무료로 살펴보는 「{사업명}」을 안내해 드립니다.
+안녕하세요. 오래된 건물이 안전한지 무료로 살펴보는 「{{사업명}}」을 안내해 드립니다.
 
-건축물대장을 살펴보니 이 건물은 {판정안내}.
-- 주소: {지번주소} ({도로명주소})
-- 사용승인일: {사용승인일} (지은 지 {경과연수})
-- 구조·용도: {주구조}, {주용도}
-- 층수·면적: 지상 {지상층수}, 연면적 {연면적}
+건축물대장을 살펴보니 이 건물은 {{판정안내}}.
+- 주소: {{지번주소}} ({{도로명주소}})
+- 사용승인일: {{사용승인일}} (지은 지 {{경과연수}})
+- 구조·용도: {{주구조}}, {{주용도}}
+- 층수·면적: 지상 {{지상층수}}, 연면적 {{연면적}}
 
-신청 기간: {접수기간}
-신청 방법: {신청방법}
-접수하는 곳: {접수처}
-준비할 서류: {제출서류}
-궁금하신 점은 {문의처}로 편하게 전화 주세요.
+신청 기간: {{접수기간}}
+신청 방법: {{신청방법}}
+접수하는 곳: {{접수처}}
+준비할 서류: {{제출서류}}
+궁금하신 점은 {{문의처}}로 편하게 전화 주세요.
 
 최종 지원 여부는 신청 후 현장 확인과 심사를 거쳐 정해집니다.
 """ + REVIEW_LINE,
-    "official": """{발신기관}
+    "official": """{{발신기관}}
 
-수신: {지번주소} 건축물 소유자(관리자) 귀하
-제목: 「{사업명}」 신청 안내
+수신: {{지번주소}} 건축물 소유자(관리자) 귀하
+제목: 「{{사업명}}」 신청 안내
 
-1. 귀 건축물은 건축물대장 기재 사항을 기준으로 1차 검토한 결과 {판정안내}.
-   가. 대지위치: {지번주소}
-   나. 도로명주소: {도로명주소}
-   다. 사용승인일: {사용승인일} (경과연수 {경과연수})
-   라. 주구조 / 주용도: {주구조} / {주용도}
-   마. 지상층수 / 연면적: {지상층수} / {연면적}
+1. 귀 건축물은 건축물대장 기재 사항을 기준으로 1차 검토한 결과 {{판정안내}}.
+   가. 대지위치: {{지번주소}}
+   나. 도로명주소: {{도로명주소}}
+   다. 사용승인일: {{사용승인일}} (경과연수 {{경과연수}})
+   라. 주구조 / 주용도: {{주구조}} / {{주용도}}
+   마. 지상층수 / 연면적: {{지상층수}} / {{연면적}}
 
 2. 신청 안내
-   가. 접수기간: {접수기간}
-   나. 신청방법: {신청방법}
-   다. 접수처: {접수처}
-   라. 제출서류: {제출서류}
-   마. 문의처: {문의처}
+   가. 접수기간: {{접수기간}}
+   나. 신청방법: {{신청방법}}
+   다. 접수처: {{접수처}}
+   라. 제출서류: {{제출서류}}
+   마. 문의처: {{문의처}}
 
 3. 본 안내는 지원 대상 선정 통지가 아니며, 최종 지원 여부는 신청 후 현장 확인 및 심사 결과에 따릅니다.
 """ + REVIEW_LINE,
-    "sms": """[{발신기관}] {지번주소} 건물은 「{사업명}」 {판정안내}. 신청 {접수기간}, 문의 {문의처}
+    "sms": """[{{발신기관}}] {{지번주소}} 건물은 「{{사업명}}」 {{판정안내}}. 신청 {{접수기간}}, 문의 {{문의처}}
 """ + REVIEW_LINE,
-    "friendly": """안녕하세요, {발신기관}입니다.
+    "friendly": """안녕하세요, {{발신기관}}입니다.
 
-{지번주소} 건축물 소유자(관리자)님께 「{사업명}」을 알려 드립니다.
+{{지번주소}} 건축물 소유자(관리자)님께 「{{사업명}}」을 알려 드립니다.
 
 오래된 건물은 겉으로 괜찮아 보여도 살펴볼 곳이 있을 수 있습니다.
-건축물대장을 확인해 보니 이 건물은 {판정안내}.
-(사용승인일 {사용승인일}, {주구조}, {주용도})
+건축물대장을 확인해 보니 이 건물은 {{판정안내}}.
+(사용승인일 {{사용승인일}}, {{주구조}}, {{주용도}})
 
-관심이 있으시면 {접수기간}에 신청해 주세요.
-- 신청 방법: {신청방법}
-- 접수처: {접수처}
-- 제출 서류: {제출서류}
-- 문의: {문의처}
+관심이 있으시면 {{접수기간}}에 신청해 주세요.
+- 신청 방법: {{신청방법}}
+- 접수처: {{접수처}}
+- 제출 서류: {{제출서류}}
+- 문의: {{문의처}}
 
 최종 지원 여부는 신청 후 확인과 심사를 거쳐 정해집니다.
 """ + REVIEW_LINE,
-    "brief": """[{발신기관}] 「{사업명}」 안내
+    "brief": """[{{발신기관}}] 「{{사업명}}」 안내
 
-수신: {지번주소} 건축물 소유자(관리자)
-검토 결과: {판정안내}
+수신: {{지번주소}} 건축물 소유자(관리자)
+검토 결과: {{판정안내}}
 
-■ 접수기간: {접수기간}
-■ 신청방법: {신청방법}
-■ 접수처: {접수처}
-■ 제출서류: {제출서류}
-■ 문의처: {문의처}
+■ 접수기간: {{접수기간}}
+■ 신청방법: {{신청방법}}
+■ 접수처: {{접수처}}
+■ 제출서류: {{제출서류}}
+■ 문의처: {{문의처}}
 
 최종 지원 여부는 심사 후 정해집니다.
 """ + REVIEW_LINE,
-    "sms_easy": """[{발신기관}] 안녕하세요. {지번주소} 건물은 오래된 건물 안전점검 {판정안내}. 신청 기간 {접수기간}, 궁금하시면 {문의처}로 전화 주세요.
+    "sms_easy": """[{{발신기관}}] 안녕하세요. {{지번주소}} 건물은 오래된 건물 안전점검 {{판정안내}}. 신청 기간 {{접수기간}}, 궁금하시면 {{문의처}}로 전화 주세요.
 """ + REVIEW_LINE,
-    "sms_short": """[{발신기관}] 「{사업명}」 {판정안내}. 문의 {문의처}
+    "sms_short": """[{{발신기관}}] 「{{사업명}}」 {{판정안내}}. 문의 {{문의처}}
 """ + REVIEW_LINE,
 }
 
@@ -177,9 +179,17 @@ def draft_template_llm(notice: NoticeConditions | None, tone: str, provider, req
     return text.strip().removeprefix("```").removesuffix("```").strip(), "", used
 
 
+def normalize(text: str) -> str:
+    """옛 {이름}과 별칭({{주소}})을 {{이름}}으로. 이미 {{이름}}인 것은 그대로."""
+    def one(m: re.Match) -> str:
+        name = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
+        return "{{" + ALIASES.get(name, name) + "}}"
+    return _ANY_RE.sub(one, text)
+
+
 def editable(template: str) -> str:
-    """편집창에 보일 글. 담당자 검토 줄은 파일에 넣지 않으므로 감춘다."""
-    return "\n".join(l for l in template.splitlines() if "발송 전 담당자 검토" not in l).strip()
+    """편집창에 보일 글(옛 {이름} 틀은 {{이름}}으로). 담당자 검토 줄은 파일에 넣지 않으므로 감춘다."""
+    return "\n".join(l for l in normalize(template).splitlines() if "발송 전 담당자 검토" not in l).strip()
 
 
 def check_edited(body: str) -> tuple[list[str], list[str]]:
@@ -195,17 +205,19 @@ def check_edited(body: str) -> tuple[list[str], list[str]]:
 def template_errors(text: str) -> list[str]:
     """이대로는 안내문을 만들 수 없는 문제(모르는 블록, 중괄호 짝). 직접 쓴 틀은 이것만 막는다."""
     problems = []
+    text = normalize(text)
     unknown = sorted({p for p in _PLACEHOLDER_RE.findall(text) if p not in ALLOWED})
     if unknown:
-        problems.append(f"허용되지 않은 자리표시자: {', '.join('{' + u + '}' for u in unknown)}")
+        problems.append(f"허용되지 않은 자리표시자: {', '.join('{{' + u + '}}' for u in unknown)}")
     if text.count("{") != text.count("}"):
         problems.append("중괄호 짝이 맞지 않습니다")
     return problems
 
 
 def validate_template(text: str) -> list[str]:
-    """AI가 만든 틀 검사: template_errors + 직접 쓴 수치·확정 표현·{판정안내}·마지막 줄 검토 문구."""
+    """AI가 만든 틀 검사: template_errors + 직접 쓴 수치·확정 표현·{{판정안내}}·마지막 줄 검토 문구."""
     problems = template_errors(text)
+    text = normalize(text)
     body = _PLACEHOLDER_RE.sub("", text)
     nums = sorted({m.group(0) for m in _NUMBER_UNIT_RE.finditer(body)})
     if nums:
@@ -213,8 +225,8 @@ def validate_template(text: str) -> list[str]:
     bad = [w for w in _ASSERTIVE if w in body]
     if bad:
         problems.append(f"확정 표현 금지: {', '.join(bad)}")
-    if "{" + STATUS_PLACEHOLDER + "}" not in text:
-        problems.append("{판정안내} 자리표시자가 없습니다(후보·확인필요 표현을 코드가 넣습니다)")
+    if "{{" + STATUS_PLACEHOLDER + "}}" not in text:
+        problems.append("{{판정안내}} 자리표시자가 없습니다(후보·확인필요 표현을 코드가 넣습니다)")
     last = [line for line in text.strip().splitlines() if line.strip()][-1:] or [""]
     if "발송 전 담당자 검토" not in last[0]:
         problems.append("마지막 줄에 '발송 전 담당자 검토' 문구가 필요합니다")
@@ -288,7 +300,7 @@ def fill(template: str, row: dict, notice: NoticeConditions | None, today: date 
     if status not in STATUS_PHRASE:
         raise LetterBlockedError("안내문은 후보·확인필요 건물만 만듭니다.")
     values = notice_values(notice) | building_values(row) | {STATUS_PLACEHOLDER: STATUS_PHRASE[status]}
-    text = _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+    text = _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), normalize(template))
     closed = closed_line(notice, today) if today else None
     return f"{closed}\n\n{text}" if closed else text
 

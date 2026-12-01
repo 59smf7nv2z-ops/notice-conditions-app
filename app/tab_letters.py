@@ -250,7 +250,7 @@ def _ask_ai(ctx: Ctx, method: str) -> None:
 def _insert(method: str) -> None:
     item = st.session_state[f"insert-{method}"]
     cur = st.session_state["letter_templates"][method]["text"]
-    _set_template(method, f"{cur} {{{item}}}", "직접 수정")
+    _set_template(method, f"{cur} {{{{{item}}}}}", "직접 수정")
 
 
 def _switch_editor(method: str) -> None:
@@ -322,7 +322,7 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
         a, b = st.columns([3, 1], vertical_alignment="bottom")
         a.selectbox(
             "건물마다 바뀌는 항목", [*letters.BUILDING_PLACEHOLDERS, *letters.NOTICE_PLACEHOLDERS, letters.STATUS_PLACEHOLDER],
-            key=f"insert-{method}", help="{ } 로 감싼 항목은 건물·공고 값으로 바뀝니다.",
+            key=f"insert-{method}", help="{{ }} 로 감싼 항목은 건물·공고 값으로 바뀝니다.",
         )
         b.button("끝에 넣기", key=f"insert-run-{method}", on_click=_insert, args=(method,))
     with st.expander("내 틀 저장·불러오기"):

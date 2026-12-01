@@ -1,6 +1,6 @@
 """안내문 틀 직접 쓰기: 글 상자 + 값 블록(Streamlit components v2, 빌드 없이 HTML·CSS·JS).
 
-- 블록(주소·사용승인일·접수기간 …)을 누르면 글 상자의 커서 자리에 {지번주소}처럼 들어간다. 끌어다 놓아도 된다.
+- 블록(주소·사용승인일·접수기간 …)을 누르면 글 상자의 커서 자리에 {{지번주소}}처럼 들어간다. 끌어다 놓아도 된다.
 - 블록에 마우스를 올리면 첫 번째 대상 건물로 채운 예시 값이 보인다.
 - 글은 입력을 멈추고 0.6초 뒤(또는 글 상자를 벗어날 때) Python으로 보낸다. 값은 session_state[f"{key}-text"]가 기준이다.
 """
@@ -55,7 +55,7 @@ export default function (component) {
       for (const it of g.items) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'te-chip'; b.draggable = true; b.textContent = it.k;
-        b.title = '예: ' + it.s; b.dataset.tok = '{' + it.k + '}';
+        b.title = '예: ' + it.s; b.dataset.tok = '{{' + it.k + '}}';
         b.setAttribute('aria-label', it.k + ' 블록 넣기, 예: ' + it.s);
         row.append(b);
       }

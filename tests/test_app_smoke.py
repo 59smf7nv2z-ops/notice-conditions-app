@@ -467,11 +467,11 @@ def test_letters_pick_range_and_block_editor(fakes):
     at.session_state[f"letter-tpl-SMS-{rev}-text"] = "{발신기관}\n{지번주소} 건물 {판정안내}."
     at.run()
     assert any("1건 미리보기" in c.value for c in at.caption) and not at.error
-    at.session_state[f"letter-tpl-SMS-{rev}-text"] = "{주소} 안내"
+    at.session_state[f"letter-tpl-SMS-{rev}-text"] = "{소유자} 안내"
     at.run()
     assert any("허용되지 않은" in e.value for e in at.error)
     at.toggle(key="blocks-SMS").set_value(False).run()  # 글 상자로 돌아와도 쓴 글이 이어진다
-    assert next(t for t in at.text_area if t.key.startswith("edit-SMS")).value == "{주소} 안내"
+    assert next(t for t in at.text_area if t.key.startswith("edit-SMS")).value == "{{소유자}} 안내"  # 옛 {이름}은 {{이름}}으로 바뀐다
 
 
 def test_hunt_results_are_a_checkable_list(fakes, wheels, monkeypatch):

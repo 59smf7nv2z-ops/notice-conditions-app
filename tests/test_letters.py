@@ -104,5 +104,38 @@ def test_targets_csv():
 def test_template_errors_block_only_unusable_templates():
     assert L.template_errors("{지번주소} 안내드립니다") == []          # 직접 쓴 틀은 검토 문구·판정안내 없이도 쓸 수 있다
     assert L.validate_template("{지번주소} 안내드립니다")              # AI 틀 검사는 그대로 엄격
-    assert L.template_errors("{주소} 안내")[0].startswith("허용되지 않은")
+    assert L.template_errors("{소유자} 안내")[0].startswith("허용되지 않은")
     assert L.template_errors("{지번주소 안내")
+
+
+# ---------------------------------------------------------------- {{…}} 자리표시자 (Phase 4)
+
+def _row():
+    return {"status": "CANDIDATE", "platPlc": "서울특별시 종로구 청운동 1번지", "useAprDay": "19800101", "age_years": 45,
+            "totArea": 120.0, "grndFlrCnt": 2}
+
+
+def test_double_brace_placeholders_fill():
+    out = L.fill("{{지번주소}} {{판정안내}}", _row(), None)
+    assert "청운동 1번지" in out and "{" not in out
+
+
+def test_legacy_single_brace_still_fills():
+    assert L.fill("{지번주소} {판정안내}", _row(), None) == L.fill("{{지번주소}} {{판정안내}}", _row(), None)
+
+
+def test_mixed_and_alias():
+    assert L.normalize("{지번주소} {{주소}} {{경과연수}}") == "{{지번주소}} {{지번주소}} {{경과연수}}"
+    assert L.template_errors("{지번주소} {{주소}} {{경과연수}}") == []
+    assert L.fill("{지번주소} {{주소}}", _row(), None).count("청운동 1번지") == 2
+
+
+def test_builtin_templates_use_double_braces():
+    import re
+    for t in L.BUILTIN.values():
+        assert not re.search(r"(?<!\{)\{[^{}]+\}(?!\})", t), t[:40]
+
+
+def test_unknown_double_brace_rejected():
+    assert any("{{소유자}}" in p for p in L.template_errors("{{소유자}}님 {{판정안내}}"))
+    assert any("중괄호" in p for p in L.template_errors("{{지번주소} 안내"))

@@ -33,6 +33,9 @@ def _isolate_app_data(tmp_path, monkeypatch):
     empty = tmp_path / "notices"
     empty.mkdir()
     monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)
+    from core import boundaries
+
+    monkeypatch.setattr(boundaries, "STATIC_DIR", tmp_path / "boundaries")  # 저장소의 경계 파일 대신 테스트가 준비한 응답을 쓴다
     from core.store import db
 
     db.migrate()  # 앱은 켤 때 만든다. 테스트는 임시 DB마다
