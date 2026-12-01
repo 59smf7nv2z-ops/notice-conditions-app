@@ -9,6 +9,7 @@ from datetime import date
 
 import streamlit as st
 
+from core.store import usage
 from core import regions
 from core.conditions import BUSINESS_TYPE_LABEL, Contact, NoticeConditions
 from core.llm import extractor, factory
@@ -54,6 +55,11 @@ def upload_box(prefix: str = "work") -> None:
 
 
 def _run(files) -> None:
+    try:
+        usage.guard("llm_call")
+    except usage.LimitExceeded as e:
+        st.error(str(e))
+        return
     pre = to_parts([UploadedFile(f.name, f.getvalue()) for f in files])
     for s in pre.skipped:
         st.warning(s)

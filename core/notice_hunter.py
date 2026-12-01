@@ -40,6 +40,7 @@ from core import regions
 from core.conditions import NoticeConditions
 from core.llm.base import LLMProvider, Part
 from core.notices import load_notices, notices_for
+from core.store import usage
 
 USER_AGENT = "notice-conditions-bot/0.1 (+municipal building safety tool)"
 TIMEOUT = 15
@@ -357,6 +358,7 @@ def search_candidates(region_name: str, today: date, session: requests.Session |
             continue  # 웹문서 엔드포인트가 설정되지 않음
         params = {"query": q, "display": display, "start": 1, **cfg.get("extra_params", {}), **extra}
         try:
+            usage.record("search_api")
             r = session.get(url, params=params, headers=headers, timeout=TIMEOUT)
         except requests.RequestException as e:
             raise HunterError("네이버 검색에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.") from e
@@ -442,6 +444,7 @@ def _bojo_post(session: requests.Session, path: str, data: dict, ajax: bool = Fa
         if attempt:
             time.sleep(attempt)
         try:
+            usage.record("search_api")
             r = session.post(f"{BOJO}{path}", headers=headers, data=data, timeout=BOJO_TIMEOUT)
         except requests.Timeout:
             err = HunterError("보조금통합포털 응답 시간 초과")

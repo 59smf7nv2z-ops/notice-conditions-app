@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core.llm.base import Usage
+from core.store import usage as counter
 
 FIELDS = [
     "timestamp", "provider", "model", "task", "input_tokens", "output_tokens",
@@ -31,6 +32,8 @@ def record(usage: Usage, task: str, doc_hash: str) -> None:
         raise ValueError(f"알 수 없는 작업: {task}")
     if not (len(doc_hash) == 16 and all(c in "0123456789abcdef" for c in doc_hash)):
         raise ValueError("doc_hash는 16자리 16진수여야 합니다(본문을 넣지 않기 위해 형식을 강제).")
+    counter.record("llm_call")
+    counter.record("llm_tokens", sum(int(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens) for u in usage.all()))
     path = log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     _upgrade_header(path)

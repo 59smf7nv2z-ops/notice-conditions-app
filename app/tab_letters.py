@@ -10,6 +10,7 @@ import streamlit as st
 
 from app import template_editor
 from app.state import Ctx
+from core.store import usage
 from core import letters, report, targets
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
 from core.llm import factory
@@ -208,6 +209,11 @@ def _load_file(method: str) -> None:
 
 
 def _ask_ai(ctx: Ctx, method: str) -> None:
+    try:
+        usage.guard("llm_call")
+    except usage.LimitExceeded as e:
+        st.error(str(e))
+        return
     tone = st.session_state[f"tone-{method}"]
     request = st.session_state.get(f"request-{method}", "")
     with st.spinner("AI가 문구를 만드는 중"):

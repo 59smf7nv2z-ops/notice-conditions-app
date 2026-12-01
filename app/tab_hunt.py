@@ -14,6 +14,7 @@ from datetime import date
 import streamlit as st
 
 from app import sidebar
+from core.store import usage
 from core import notice_hunter as nh
 from core.llm import factory
 from core.llm.base import LLMError, usage_summary
@@ -59,6 +60,11 @@ def search(sgg: str, label: str, eval_date: date, has_ordinance: bool) -> nh.Hun
     """'검색' 버튼: 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 최대 3건을 추출해 합친다. 합치면 초안을 열고 다시 그린다."""
     hunts = _hunts()
     stt = factory.status("extract")
+    try:
+        usage.guard("search_api")
+    except usage.LimitExceeded as e:
+        res = hunts[sgg] = nh.HuntResult("none", message=str(e))
+        return res
     provider = None if stt.is_mock else factory.get_provider("extract")  # 샘플 모드에선 검색만(샘플 조건이 실제처럼 보이지 않게)
     draft = st.session_state.get("draft") or {}
     if draft.get("origin") == "upload" and sgg in draft["notice"].sigungu_codes:
@@ -185,6 +191,11 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     new = [c for c in picked if c.url not in _cache()]
     cost = "샘플 결과(외부 전송 없음)" if stt.is_mock else (f"{stt.label}로 본문 {len(new)}건 전송" if new else "이미 추출한 글")
     if st.button(f"고른 글 {len(picked)}건에서 조건 뽑아 합치기 · {cost}", type="primary", key=f"{prefix}-extract"):
+        try:
+            usage.guard("llm_call")
+        except usage.LimitExceeded as e:
+            st.error(str(e))
+            return
         provider = factory.get_provider("extract")
         with st.spinner("본문 가져와 추출하는 중"):
             try:

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,8 +21,8 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import account, home, map_view, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
-from core.store import accounts, db  # noqa: E402
+from app import account, guest, home, map_view, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
+from core.store import accounts, db, usage  # noqa: E402
 
 SECTIONS = {"region": "지역 일괄 대조", "map": "지도"}  # ② 안의 두 화면. ③ 안내문은 위 단계 표시줄에서 간다
 SCREENS = (*SECTIONS, "letters")
@@ -50,6 +51,9 @@ if account.current() is None:
     with st.container(border=True):
         account.render_gate()
     st.stop()
+
+# 이번 실행에서 외부 호출(대장·검색·LLM)을 누구 몫으로 셀지
+usage.set_subject(f"account:{account.current()['account_id']}" if account.is_member() else guest.subject())
 
 
 def work() -> None:
@@ -98,3 +102,5 @@ st.caption(
     "건물 단건 조회에 쓰는 대장 정보는 앱이 실행되는 컴퓨터(서버)에 저장해, 같은 지번을 다시 조회할 때 씁니다. "
     "화면의 판정 결과는 새로고침하면 사라지며 다시 로그인해야 합니다."
 )
+if not account.is_member() and not os.environ.get("APP_SECRET"):
+    st.caption("APP_SECRET이 설정되지 않아 서버를 다시 켜면 게스트 사용량 식별이 처음부터 다시 시작됩니다.")

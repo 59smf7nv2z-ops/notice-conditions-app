@@ -7,6 +7,7 @@ import streamlit as st
 
 from app import cache_view
 from app.state import Ctx
+from core.store import usage
 from core import building_api
 from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
@@ -224,8 +225,9 @@ def render(ctx: Ctx) -> RegionResult | None:
 
     if st.button("조회·판정", type="primary", disabled=not ready):
         try:
+            usage.guard("building_api")
             res = _run(ctx, ctx.bjdong_cds, fetch=True)
-        except building_api.BuildingApiAuthError as e:
+        except (building_api.BuildingApiAuthError, usage.LimitExceeded) as e:
             st.error(str(e))
             return None
         queried.update(b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) in st.session_state["raw"])

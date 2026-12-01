@@ -24,6 +24,7 @@ import math
 import os
 import time
 import xml.etree.ElementTree as ET
+import contextvars
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Callable
@@ -32,6 +33,8 @@ import pandas as pd
 import requests
 from dotenv import load_dotenv
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
+
+from core.store import usage
 
 BASE_URL = "https://apis.data.go.kr/1613000/BldRgstHubService"
 OPERATION = "getBrTitleInfo"
@@ -192,6 +195,7 @@ def fetch_page(
         reraise=True,
     ):
         with attempt:
+            usage.record("building_api")  # 재시도도 한 번의 호출로 센다(공공데이터 일일 허용량과 같은 기준)
             r = session.get(f"{BASE_URL}/{OPERATION}", params=params, timeout=TIMEOUT)
             return parse_response(r.status_code, r.text)
     raise AssertionError("unreachable")
@@ -245,7 +249,9 @@ def fetch_dong(
     items = list(first)
     if pages > 1:
         with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
-            futures = {ex.submit(fetch_page, session, sigungu_cd, bjdong_cd, p, MAX_ROWS, key): p for p in range(2, pages + 1)}
+            # 일꾼 스레드에도 지금 사용자(사용량 주체)를 넘긴다
+            futures = {ex.submit(contextvars.copy_context().run, fetch_page, session, sigungu_cd, bjdong_cd, p, MAX_ROWS, key): p
+                       for p in range(2, pages + 1)}
             results: dict[int, list[dict]] = {}
             try:
                 for f in as_completed(futures):
