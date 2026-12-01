@@ -259,6 +259,10 @@ def editor(draft: dict) -> None:
             st.error(f"저장할 수 없습니다: {e}")
             return
         origin = draft.get("origin")
+        if origin == "saved":  # 저장한 내역에서 고친 것: 편집기를 닫고 목록을 새로 그려 바뀐 조건이 바로 보이게
+            st.session_state.pop("sv-editing", None)
+            st.session_state["sv-flash"] = f"'{final.program_name or final.notice_id}' 조건을 고쳐 저장했습니다."
+            st.rerun()
         st.session_state.pop("draft", None)
         st.session_state["reviewed"] = {"notice": final, "origin": origin}  # 처음 화면: 검수 끝 → '후보 건물 찾기' 열림
         msg = sidebar.apply_region(final.sigungu_codes, final.local_gov or "")

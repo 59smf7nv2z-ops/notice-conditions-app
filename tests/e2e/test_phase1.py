@@ -23,6 +23,19 @@ def server_db(monkeypatch, data):
     db.migrate()
 
 
+def settle(page: Page) -> None:
+    """앱이 다시 그리기를 마칠 때까지(옛 요소에 붙는 data-stale 표시가 사라질 때까지) 기다린다."""
+    page.wait_for_timeout(150)
+    page.wait_for_function("() => !document.querySelector('[data-stale=true]')", timeout=WAIT)
+
+
+def step(page: Page, name: str) -> None:
+    """단계 표시줄 버튼. 전환 중에는 옛 단계 표시줄이 잠깐 남으므로 다 그린 뒤 누른다."""
+    settle(page)
+    page.get_by_role("button", name=name, exact=True).last.click(timeout=WAIT)
+    settle(page)
+
+
 def start_guest(page: Page, url: str) -> None:
     page.goto(url)
     page.get_by_role("tab", name="게스트로 이용").click(timeout=WAIT)
@@ -93,17 +106,17 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)  # 저장된 대장 → API 0회
 
-    page.get_by_role("button", name="3 안내문").click()
+    step(page, "3 안내문")
     expect(page.get_by_label("번호로 고르기")).to_be_visible(timeout=WAIT)
     page.get_by_label("번호로 고르기").fill("2")
     page.get_by_label("번호로 고르기").press("Enter")
     expect(page.get_by_text("선택 1건").first).to_be_visible(timeout=WAIT)
 
     # 단계 버튼은 화면이 다 바뀐 뒤 누른다(다시 그리는 중에 누른 클릭은 사라진 옛 버튼에 간다)
-    page.get_by_role("button", name="1 지역·공고 조건").click()
+    step(page, "1 지역·공고 조건")
     expect(page.get_by_text("지역 선택").first).to_be_visible(timeout=WAIT)
-    page.get_by_role("button", name="2 후보 목록·지도").click(timeout=WAIT)
+    step(page, "2 후보 목록·지도")
     expect(page.get_by_role("button", name="조회·판정")).to_be_visible(timeout=WAIT)
-    page.get_by_role("button", name="3 안내문").click(timeout=WAIT)
+    step(page, "3 안내문")
     expect(page.get_by_label("번호로 고르기")).to_have_value("2", timeout=WAIT)
     expect(page.get_by_text("선택 1건").first).to_be_visible()

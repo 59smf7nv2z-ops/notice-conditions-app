@@ -102,6 +102,8 @@ def render(on_load: OnLoad) -> None:
     for item in lists:
         groups[_group(item.sigungu_cd)].append(("list", item))
     st.markdown(f"##### 저장한 내역 · {len(notices)}개 공고 · {len(lists)}개 건물 목록")
+    if flash := st.session_state.pop("sv-flash", None):
+        st.success(flash)
     for (sido, name), items in sorted(groups.items()):
         with st.expander(f"{sido} › {name} · {len(items)}건" if name != sido else f"{sido} · {len(items)}건", expanded=len(groups) <= 2):
             for kind, it in items:
