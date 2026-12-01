@@ -4,11 +4,14 @@ Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 후보 
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
 Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
 
-좌표·경계는 st.session_state에만 둔다(브이월드 지오코더 응답은 저장 금지). 배경지도는 OSM:
-브이월드 배경지도 타일은 키가 브라우저에 노출되므로 쓰지 않는다.
+지도 엔진: 네이버 지도(app/naver_map.py, Client ID와 NCP 웹 서비스 URL 등록이 있을 때) → 아니면 Leaflet(이 파일).
+두 엔진은 같은 입력을 받아 MapEvent(누른 필지·동)를 돌려준다.
+좌표는 st.session_state에만 둔다(지오코딩 응답 저장 금지). Leaflet 배경지도는 VWORLD_MAP_KEY가 있으면 브이월드, 없으면 OSM.
 """
 
 from __future__ import annotations
+
+import os
 
 import folium
 import pandas as pd
@@ -16,8 +19,8 @@ import streamlit as st
 from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
-from app import wheel_picker
-from app.map_style import PRIORITY, dong_fill, legend_html, pin_svg
+from app import naver_map, wheel_picker
+from app.map_style import UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
 from app.state import Ctx
 from app.tab_region import detail_panel
 from core.store import cache
@@ -129,75 +132,36 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     parcels = _parcels(res, show) if res is not None and not res.df.empty else pd.DataFrame()
     mapped = parcels[parcels["geo_status"] == "OK"] if not parcels.empty else parcels
 
-    # --- 지도 --------------------------------------------------------------
+    # --- 지도: 네이버(키·URL 등록이 있을 때) → 아니면 Leaflet ----------------------
+    labels = status_labels(ctx.basis)
+    emd_style = {}
+    for f in emd["features"]:
+        code = f["properties"]["emd_cd"]
+        c, q = counts.get(code, {}), code in queried_emd
+        detail = f"{labels[CANDIDATE]} {c.get('CANDIDATE', 0)} · 확인필요 {c.get('NEEDS_CHECK', 0)}" if q else "미조회"
+        emd_style[code] = {"fill": dong_fill(c.get("CANDIDATE", 0), mx, q), "queried": q,
+                           "tip": f"{f['properties'].get('full_nm', code)} · {detail}"}
+    items = naver_map.parcel_items(mapped, sgg, ctx.basis) if not mapped.empty else []
+    kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
+              bbox=_bbox(sig), basis=ctx.basis, map_id=sgg)
     left, right = st.columns([2, 1])
     with left:
-        # 탭이 숨겨진 상태에서 지도가 만들어지면 fit_bounds가 먹지 않는다 → 중심·확대 수준을 직접 지정
-        bbox = _bbox(sig)
-        home = ((bbox[0][0] + bbox[1][0]) / 2, (bbox[0][1] + bbox[1][1]) / 2) if bbox else (36.5, 127.8)
-        home_zoom = _zoom_for(bbox) if bbox else 7
-        m = folium.Map(location=home, zoom_start=home_zoom, tiles="OpenStreetMap", control_scale=True)
-        folium.GeoJson(sig, name="시군구 경계", style_function=lambda f: {"color": "#37474f", "weight": 2, "fill": False}).add_to(m)
-        emd_feats = []
-        for f in emd["features"]:
-            code = f["properties"]["emd_cd"]
-            c = counts.get(code, {})
-            f = dict(f, properties=dict(f["properties"], 후보=c.get("CANDIDATE", 0), 확인필요=c.get("NEEDS_CHECK", 0),
-                                         상태="조회·판정 완료" if code in queried_emd else "미조회"))
-            emd_feats.append(f)
-        folium.GeoJson(
-            {"type": "FeatureCollection", "features": emd_feats},
-            name="법정동",
-            style_function=lambda f: {
-                "color": "#546e7a", "weight": 1, "fillOpacity": 0.45,
-                "fillColor": dong_fill(f["properties"]["후보"], mx, f["properties"]["상태"] != "미조회"),
-            },
-            highlight_function=lambda f: {"weight": 3, "color": "#000"},
-            tooltip=folium.GeoJsonTooltip(fields=["full_nm", "상태", "후보", "확인필요"], aliases=["법정동", "상태", status_labels(ctx.basis)[CANDIDATE], "확인필요"]),
-        ).add_to(m)
-
-        if not mapped.empty:
-            if len(mapped) >= CLUSTER_WARN:
-                st.warning(f"표시할 건물이 {len(mapped):,}개입니다. 클러스터로 묶어 표시합니다.")
-            cluster = MarkerCluster(name="대상 건물", options={"disableClusteringAtZoom": 18}).add_to(m)
-            for key, g in mapped.groupby("parcel_key", sort=False):
-                best = min(g["status"], key=PRIORITY.index)
-                first = g.iloc[0]
-                pks = ",".join(g["mgmBldrgstPk"].astype(str))
-                label = status_labels(ctx.basis)[best] + (f" 외 {len(g) - 1}동" if len(g) > 1 else "")
-                folium.Marker(
-                    [first["lat"], first["lng"]], icon=pin_icon(best, label),
-                    tooltip=f"{first['platPlc']} · {label} · PK:{pks}",
-                ).add_to(cluster)
-
-        focus = st.session_state["map_focus"]
-        center, zoom = home, home_zoom
-        if focus is not None and not mapped.empty and (mapped["parcel_key"] == focus).any():
-            r0 = mapped[mapped["parcel_key"] == focus].iloc[0]
-            center, zoom = (r0["lat"], r0["lng"]), 18
-        # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
-        m.get_root().html.add_child(folium.Element(
-            '<div style="position:fixed;bottom:28px;right:10px;z-index:9999;background:#fff;padding:6px 10px;'
-            f'border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend_html(ctx.basis)}</div>'
-        ))
-        out = st_folium(
-            m, height=620, use_container_width=True, center=center, zoom=zoom,
-            returned_objects=["last_object_clicked_tooltip", "last_active_drawing"], key=f"map-{sgg}",
-        )
-
-    # --- 클릭 처리 ------------------------------------------------------------
-    tip = (out or {}).get("last_object_clicked_tooltip") or ""
-    tip_changed = tip != st.session_state.get("map_last_tip")
-    st.session_state["map_last_tip"] = tip
-    if tip_changed and "PK:" in tip and not mapped.empty:
-        pks = tip.split("PK:")[-1].strip().split(",")
-        hit = mapped[mapped["mgmBldrgstPk"].astype(str).isin(pks)]
-        if not hit.empty:
-            # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
-            # (핀이 많으면 지도를 한 번 그리는 데 1초가 넘게 걸린다. 핀 2,000개 기준 약 1.5~2초)
-            st.session_state["map_pick"] = hit.iloc[0]["parcel_key"]
-    drawn = (out or {}).get("last_active_drawing") or {}
-    clicked_emd = (drawn.get("properties") or {}).get("emd_cd")
+        if naver_map.available():
+            names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
+            ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
+            if ev.auth_failed:
+                st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
+        else:
+            if st.session_state.get("naver_auth_failed"):
+                st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
+            ev = render_leaflet(**kw)
+        st.caption("경계: 브이월드(국토교통부) · 좌표는 이 세션에만 둡니다.")
+    if ev.pick:
+        # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
+        st.session_state["map_pick"] = ev.pick
+    if ev.dong:
+        st.session_state["map_dong"] = ev.dong
+    clicked_emd = st.session_state.get("map_dong")
 
     with right:
         if clicked_emd:
@@ -251,6 +215,68 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     if not missing.empty:
         with st.expander(f"좌표 없음 {len(missing)}건 (표에는 있고 지도에는 없음)"):
             st.dataframe(result_table(missing)[["지번주소", "도로명주소", "상태", "대장PK"]], hide_index=True)
+
+
+def tiles() -> tuple[str, str | None]:
+    """배경지도: VWORLD_MAP_KEY(브이월드 2D 지도, 도메인 제한 키)가 있으면 브이월드, 없으면 OpenStreetMap."""
+    key = (os.environ.get("VWORLD_MAP_KEY") or "").strip()
+    if key:
+        return f"https://api.vworld.kr/req/wmts/1.0.0/{key}/Base/{{z}}/{{y}}/{{x}}.png", "배경지도 © 브이월드(국토교통부)"
+    return "OpenStreetMap", None
+
+
+def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], bbox: list | None, basis: str) -> folium.Map:
+    home = ((bbox[0][0] + bbox[1][0]) / 2, (bbox[0][1] + bbox[1][1]) / 2) if bbox else (36.5, 127.8)
+    url, attr = tiles()
+    m = folium.Map(location=home, zoom_start=_zoom_for(bbox) if bbox else 7, tiles=url, attr=attr, control_scale=True,
+                   zoom_snap=0.25, zoom_delta=0.5)
+    if bbox:
+        m.fit_bounds(bbox)
+    folium.GeoJson(sigungu, name="시군구 경계", style_function=lambda f: {"color": "#37474f", "weight": 2, "fill": False}).add_to(m)
+    feats = [dict(f, properties=dict(f["properties"], tip=emd_style.get(f["properties"]["emd_cd"], {}).get("tip") or f["properties"].get("full_nm", "")))
+             for f in emd.get("features", [])]
+    if feats:
+        folium.GeoJson(
+            {"type": "FeatureCollection", "features": feats}, name="법정동",
+            style_function=lambda f: {"color": "#546e7a", "weight": 1, "fillOpacity": 0.45,
+                                      "fillColor": emd_style.get(f["properties"]["emd_cd"], {}).get("fill", UNQUERIED)},
+            highlight_function=lambda f: {"weight": 3, "color": "#000"},
+            tooltip=folium.GeoJsonTooltip(fields=["tip"], labels=False),
+        ).add_to(m)
+    if parcels:
+        if len(parcels) >= CLUSTER_WARN:
+            st.warning(f"표시할 필지가 {len(parcels):,}곳입니다. 클러스터로 묶어 표시합니다.")
+        cluster = MarkerCluster(name="대상 건물", options={"disableClusteringAtZoom": 18}).add_to(m)
+        for p in parcels:
+            folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], p["label"]), tooltip=p["label"]).add_to(cluster)
+    # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
+    m.get_root().html.add_child(folium.Element(
+        '<div style="position:fixed;bottom:28px;right:10px;z-index:9999;background:#fff;padding:6px 10px;'
+        f'border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend_html(basis)}</div>'
+    ))
+    return m
+
+
+def render_leaflet(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], focus: str | None,
+                   bbox: list | None, basis: str, map_id: str, height: int = 620) -> MapEvent:
+    """네이버 지도와 같은 입력·출력(MapEvent). st_folium은 마지막 클릭을 계속 돌려주므로 바뀐 것만 알린다."""
+    m = leaflet_map(sigungu=sigungu, emd=emd, emd_style=emd_style, parcels=parcels, bbox=bbox, basis=basis)
+    hit = next((p for p in parcels if p["key"] == focus), None) if focus else None
+    out = st_folium(
+        m, height=height, use_container_width=True, center=(hit["lat"], hit["lng"]) if hit else None, zoom=18 if hit else None,
+        returned_objects=["last_object_clicked", "last_active_drawing"], key=f"map-{map_id}",
+    ) or {}
+    ss = st.session_state
+    pick = dong = None
+    clicked = out.get("last_object_clicked")
+    if clicked and clicked != ss.get(f"lf-click-{map_id}"):
+        ss[f"lf-click-{map_id}"] = clicked
+        near = (p for p in parcels if abs(p["lat"] - clicked["lat"]) < 1e-7 and abs(p["lng"] - clicked["lng"]) < 1e-7)
+        pick = next((p["key"] for p in near), None)
+    code = ((out.get("last_active_drawing") or {}).get("properties") or {}).get("emd_cd")
+    if code and code != ss.get(f"lf-dong-{map_id}"):
+        ss[f"lf-dong-{map_id}"] = dong = code
+    return MapEvent(pick=pick, dong=dong)
 
 
 def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
