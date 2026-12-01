@@ -10,7 +10,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import cache_view, motion, officer, region_picker, tab_hunt, tab_upload
+from app import account, cache_view, motion, region_picker, tab_hunt, tab_upload
 from core import ordinances
 from core.conditions import bound_text
 from core.notices import load_notices, notice_label, notices_for
@@ -294,31 +294,30 @@ def _upload_panel() -> None:
 
 
 def _saved_notice_shortcut() -> None:
-    """로그인한 관할에 data/notices 공고가 있으면 바로 건물 조회로 갈 수 있다."""
-    session = officer.get()
-    if not session:
+    """고른 지역에 data/notices 공고가 있으면 바로 건물 조회로 갈 수 있다."""
+    reg = region_picker.current()
+    if not reg.ready:
         return
-    saved = saved_for(session["lawd_cd"])
+    saved = saved_for(reg.sigungu_cd)
     if not saved:
         return
     with st.container(border=True):
-        st.markdown(f"**저장된 공고 {len(saved)}건** · {session['jurisdiction_name']}")
+        st.markdown(f"**저장된 공고 {len(saved)}건** · {reg.label}")
         today = date.today()
         for n in saved[:5]:
             st.caption("· " + notice_label(n, today))
         if len(saved) > 5:
             st.caption(f"외 {len(saved) - 5}건")
         if st.button("저장된 공고로 건물 조회 →", type="primary", key="home-start-saved"):
-            _go_buildings(session["lawd_cd"], saved[0].notice_id)
+            _go_buildings(reg.sigungu_cd, saved[0].notice_id)
 
 
 def render() -> None:
     st.markdown(HERO, unsafe_allow_html=True)
-    with st.container(border=True):
-        officer.render(st, key_prefix="home-officer")
-    session = officer.get()
-    if session:
-        cache_view.render(session["lawd_cd"], label=session["jurisdiction_name"], key_prefix="home-cache")
+    account.render_status(st)
+    reg = region_picker.current()
+    if reg.ready:
+        cache_view.render(reg.sigungu_cd, label=reg.label, key_prefix="home-cache")
     _saved_notice_shortcut()
     motion.step_bar("home")
     mode = choice_buttons()

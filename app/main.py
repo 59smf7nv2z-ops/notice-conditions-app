@@ -20,7 +20,8 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import home, map_view, motion, officer, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import account, home, map_view, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
+from core.store import accounts, db  # noqa: E402
 
 SECTIONS = {"region": "지역 일괄 대조", "map": "지도"}  # ② 안의 두 화면. ③ 안내문은 위 단계 표시줄에서 간다
 SCREENS = (*SECTIONS, "letters")
@@ -31,11 +32,23 @@ state.init()
 
 motion.inject()  # 단계 전환·사이드바·드롭다운 움직임, 실행 중 표시(app/motion.py)
 
-# 로그인 전에는 로그인 창만 보여주고 아래의 어떤 기능도 실행하지 않는다
-if officer.get() is None:
+
+
+@st.cache_resource(show_spinner=False)
+def _boot(db_file: str) -> bool:
+    """DB 파일마다 한 번: 표 만들기, 예전 APP_ID 로그인을 계정으로 옮기기."""
+    db.migrate()
+    accounts.bootstrap_from_env()
+    return True
+
+
+_boot(str(db.db_path()))
+
+# 로그인(또는 게스트로 시작) 전에는 로그인 창만 보여 주고 아래의 어떤 기능도 실행하지 않는다
+if account.current() is None:
     st.title("노후건축물 안전점검 대상 선별")
     with st.container(border=True):
-        officer.render(st, key_prefix="login")
+        account.render_gate()
     st.stop()
 
 

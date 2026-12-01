@@ -6,7 +6,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import officer, region_picker, wheel_picker
+from app import account, region_picker, wheel_picker
 from app.state import Ctx, clear
 from core import ordinances, regions
 from core.conditions import NoticeConditions
@@ -117,7 +117,7 @@ def render() -> Ctx | None:
     if sb.button("← 처음 화면", use_container_width=True):
         st.session_state["stage"] = "home"
         st.rerun()
-    officer.render(sb, key_prefix="sb-officer")
+    account.render_status(sb)
     sb.divider()
     sb.header("지역·조건")
     take_pending_notice()

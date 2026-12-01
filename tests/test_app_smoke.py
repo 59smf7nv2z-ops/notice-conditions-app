@@ -111,7 +111,7 @@ def wheels(monkeypatch):
 def new_app() -> AppTest:
     """로그인한 상태의 앱."""
     at = AppTest.from_file(APP, default_timeout=60)
-    at.session_state["officer_session"] = {"officer_id": "test", "jurisdiction_name": "서울특별시 종로구", "lawd_cd": "11110"}
+    at.session_state["account"] = {"account_id": None, "login_id": "test", "guest": False}
     return at
 
 

@@ -27,6 +27,8 @@ def _isolate_app_data(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path / "appdata"))
     monkeypatch.setenv("APP_DB_PATH", str(tmp_path / "appdata" / "app.db"))
     monkeypatch.setenv("APP_CACHE_DIR", str(tmp_path / "appdata" / "cache"))
+    monkeypatch.setenv("APP_ID", "")  # 실제 .env의 관리자 계정이 테스트 DB에 만들어지지 않게(빈 값은 .env가 덮지 않는다)
+    monkeypatch.setenv("APP_PASSWORD", "")
     empty = tmp_path / "notices"
     empty.mkdir()
     monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)

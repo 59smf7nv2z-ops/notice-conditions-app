@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import cache_view, officer
+from app import cache_view
 from app.state import Ctx
 from core import building_api
 from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
@@ -146,15 +146,10 @@ def _lookup_badge(source: str) -> None:
 
 
 def _building_lookup(ctx: Ctx) -> None:
-    """관할 LAWD_CD 기준 단건 조회 (SQLite cache-aside)."""
-    session = officer.get()
+    """고른 시군구 기준 단건 조회 (SQLite cache-aside). Phase 3에서 기능째 지운다."""
     st.subheader("건물 단건 조회")
-    if not session:
-        st.info("왼쪽 또는 처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
-        return
-    lawd = session["lawd_cd"]
-    st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
-    cache_view.render(lawd, label=session["jurisdiction_name"], key_prefix="region-cache")
+    lawd = ctx.sigungu_cd
+    cache_view.render(lawd, label=ctx.region_label, key_prefix="region-cache")
     st.text_input("지번주소", placeholder="예: 청운동 12-3", key="building-q")
     if st.button("건물 조회", key="building-search"):
         st.session_state.pop("building_lookup", None)  # 이전 결과가 남지 않게
