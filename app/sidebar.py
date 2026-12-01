@@ -130,7 +130,10 @@ def render() -> Ctx | None:
     eval_date = sb.date_input("판정 기준일", date.today(), format="YYYY-MM-DD")
 
     bad: list[str] = []
-    all_notices = load_notices(skipped=bad)
+    by_id: dict = {}
+    for n in account.own_notices() + load_notices(skipped=bad):  # 같은 공고 ID면 내 것(계정·세션)이 먼저
+        by_id.setdefault(n.notice_id, n)
+    all_notices = list(by_id.values())
     for b in bad:
         sb.warning(f"공고 파일을 읽지 못해 건너뜁니다 · {b}")
     local = notices_for(sgg, all_notices)

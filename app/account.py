@@ -114,6 +114,16 @@ def render_gate() -> None:
         _guest_tab()
 
 
+def own_notices() -> list:
+    """이 사용자의 검수 공고: 세션 공고(게스트·방금 저장) + 계정 저장 공고. 공용 공고(data/notices)는 따로."""
+    out = list(st.session_state.get("session_notices", []))
+    if is_member():
+        from core.store import saved
+
+        out += [s.notice for s in saved.list_notices(current()["account_id"])]
+    return out
+
+
 def render_status(container) -> None:
     """사이드바·처음 화면에 지금 사용자와 로그아웃."""
     row = current() or {}

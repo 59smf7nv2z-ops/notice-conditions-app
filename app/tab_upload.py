@@ -16,8 +16,8 @@ from core.conditions import BUSINESS_TYPE_LABEL, Contact, NoticeConditions
 from core.llm import extractor, factory
 from core.llm.base import LLMError, usage_summary
 from core.llm.preprocess import ACCEPTED, UploadedFile, to_parts
-from app import llm_notice, sidebar, wheel_picker
-from core.notices import save_notice
+from app import account, llm_notice, sidebar, wheel_picker
+from core.store import saved
 
 BOUND = {"LE": "이하", "LT": "미만"}
 TRI = {"불명": None, "예": True, "아니오": False}
@@ -95,8 +95,29 @@ def _run(files) -> None:
         "classify": {"evidence": c.evidence, "confidence": c.confidence, "repair": c.has_repair_section},
         "provider": f"{provider.name}:{c.usage.model}",
         "usage": usage_summary([c.usage]),
+        "file": (files[0].name, files[0].getvalue()),  # 계정에 저장할 때 원본도 함께(여러 파일이면 첫 파일)
     }
     st.rerun()
+
+
+def _store(final: NoticeConditions, draft: dict, overwrite: bool) -> str:
+    """검수한 공고를 둔다: 계정은 DB(원본 파일 함께), 게스트는 이 세션에만. 안내문을 돌려준다."""
+    if account.is_member():
+        aid = account.current()["account_id"]
+        sid = draft.get("saved_id")
+        if sid is None:
+            same = next((s for s in saved.list_notices(aid) if s.notice.notice_id == final.notice_id), None)
+            if same and not overwrite:
+                raise FileExistsError(f"같은 공고 ID가 이미 저장돼 있습니다: {final.notice_id}.")
+            sid = same.id if same else None
+        if sid is None:
+            saved.save_notice(aid, final, draft.get("file"))
+        else:
+            saved.update_notice(aid, sid, final)
+        return "내 계정에 저장했습니다(처음 화면 '저장한 내역')."
+    kept = [n for n in st.session_state.get("session_notices", []) if n.notice_id != final.notice_id]
+    st.session_state["session_notices"] = kept + [final]
+    return "게스트는 저장되지 않습니다: 이 창을 닫거나 로그아웃하면 사라집니다."
 
 
 def _lines(text: str) -> list[str]:
@@ -144,7 +165,7 @@ def editor(draft: dict) -> None:
         return st.container(key=f"ev-{fields[0]}") if any(f in ev for f in fields) else nullcontext()
 
     st.markdown(EVIDENCE_CSS, unsafe_allow_html=True)
-    with left, st.form("draft-form"):
+    with left, st.form(f"draft-form-{draft.get('saved_id', 'new')}"):
         nid = st.text_input("공고 ID(파일 이름)", n.notice_id)
         with mark("program_name"):
             program = st.text_input(lab("사업명", "program_name"), n.program_name or "")
@@ -193,7 +214,7 @@ def editor(draft: dict) -> None:
         st.markdown("**원문 근거**")
         keys = [k for k in FIELD_LABELS if k in n.evidence]
         if keys:
-            k = wheel_picker.wheel_select(st, "항목", keys, format_func=FIELD_LABELS.get, key="ev-key", rows=5)
+            k = wheel_picker.wheel_select(st, "항목", keys, format_func=FIELD_LABELS.get, key=f"ev-key-{draft.get('saved_id', 'new')}", rows=5)
             st.info(n.evidence[k])
         else:
             st.caption("원문 인용이 없습니다.")
@@ -230,7 +251,7 @@ def editor(draft: dict) -> None:
             if not final.sigungu_codes:
                 st.error("적용 시군구를 하나 이상 고르세요. 그래야 작업 화면 사이드바 '공고' 목록에 나타납니다.")
                 return
-            path = save_notice(final, overwrite=overwrite)
+            where = _store(final, draft, overwrite)
         except FileExistsError as e:
             st.error(str(e) + " 바꿔 저장하려면 '같은 공고 ID가 있으면 덮어쓰기'를 켜고 다시 저장하세요.")
             return
@@ -242,10 +263,11 @@ def editor(draft: dict) -> None:
         st.session_state["reviewed"] = {"notice": final, "origin": origin}  # 처음 화면: 검수 끝 → '후보 건물 찾기' 열림
         msg = sidebar.apply_region(final.sigungu_codes, final.local_gov or "")
         st.session_state["pending_notice"] = (list(final.sigungu_codes), final.notice_id)  # 작업 화면에서 이 공고로 판정
-        st.success(f"검수 완료로 저장했습니다({final.notice_id} · {date.today().isoformat()}). {msg}")
+        (st.success if account.is_member() else st.warning)(
+            f"검수 완료로 저장했습니다({final.notice_id} · {date.today().isoformat()}). {where} {msg}")
         st.download_button(
             "저장한 공고 조건 내려받기(JSON)", final.model_dump_json(indent=2).encode("utf-8"),
-            file_name=path.name, mime="application/json",
+            file_name=f"{final.notice_id}.json", mime="application/json",
         )
-        st.caption("서버(Streamlit Cloud)에 저장한 파일은 앱이 다시 시작되면 사라집니다. "
-                   "내려받은 파일을 저장소의 data/notices/에 넣어 두세요.")
+        st.caption("저장한 공고는 처음 화면 '저장한 내역'에서 다시 불러오고 고칠 수 있습니다." if account.is_member()
+                   else "게스트가 저장한 공고는 이 창에서만 쓰입니다. 계속 쓰려면 위 JSON을 내려받아 두세요.")

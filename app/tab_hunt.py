@@ -13,7 +13,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import llm_notice, sidebar
+from app import account, llm_notice, sidebar
 from core.store import usage
 from core import notice_hunter as nh
 from core import source_check
@@ -57,7 +57,8 @@ def _set_draft(sgg: str, a: nh.AutoExtract, provider_name: str) -> str:
     return region
 
 
-def search(sgg: str, label: str, eval_date: date, has_ordinance: bool, refresh: bool = False) -> nh.HuntResult:
+def search(sgg: str, label: str, eval_date: date, has_ordinance: bool, refresh: bool = False,
+           skip_reviewed: bool = False) -> nh.HuntResult:
     """'검색' 버튼: 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 최대 3건을 추출해 합친다. 합치면 초안을 열고 다시 그린다."""
     hunts = _hunts()
     stt = factory.status("extract")
@@ -72,7 +73,8 @@ def search(sgg: str, label: str, eval_date: date, has_ordinance: bool, refresh: 
         provider = None  # 올린 공고문에서 뽑은 조건이 있으면 검색만 한다(덮어쓰지 않음)
     with st.spinner(f"{label} 공고 찾는 중" + ("" if provider is None else " · 찾으면 바로 조건 추출")):
         try:
-            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache(), refresh=refresh)
+            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache(), refresh=refresh,
+                          known=account.own_notices(), skip_reviewed=skip_reviewed)
         except nh.HunterError as e:
             res = nh.HuntResult("none", message=str(e))
     hunts[sgg] = res

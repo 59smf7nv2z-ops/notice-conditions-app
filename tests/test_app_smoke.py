@@ -53,14 +53,12 @@ def fakes(monkeypatch):
 
 
 @pytest.fixture
-def notice_dir(tmp_path, monkeypatch):
-    """'검수 완료로 저장'이 data/notices 대신 임시 폴더에 쓰고 읽게."""
-    from app import sidebar, tab_upload
-    from core import notices
+def member():
+    """로그인한 계정(임시 DB). '검수 완료로 저장'은 이 계정의 저장 내역(saved_notices)에 쌓인다."""
+    from core.store import accounts, terms
 
-    monkeypatch.setattr(tab_upload, "save_notice", lambda n, overwrite=False: notices.save_notice(n, tmp_path, overwrite))
-    monkeypatch.setattr(sidebar, "load_notices", lambda **k: notices.load_notices(tmp_path, **k))
-    return tmp_path
+    a = accounts.create_account("tester", "pw123456", {k: t.version for k, t in terms.TERMS.items()})
+    return {"account_id": a.id, "login_id": a.login_id, "guest": False}
 
 
 class FakeWheels:
@@ -352,7 +350,7 @@ def _merged_result(url: str, sgg: str = "11110"):
     return nh.HuntResult("search", candidates=[cand], auto=nh.AutoExtract(sources=[src], merged=merged))
 
 
-def test_home_auto_hunt_extracts_and_applies(fakes, notice_dir, wheels, monkeypatch):
+def test_home_auto_hunt_extracts_and_applies(fakes, member, wheels, monkeypatch):
     """구를 고르면 공고를 찾아 바로 추출: 위에 인터넷 주소, 읍·면·동 전체 적용, 작업 화면 사이드바 공고에 초안."""
     from core import notice_hunter as nh
 
@@ -361,6 +359,7 @@ def test_home_auto_hunt_extracts_and_applies(fakes, notice_dir, wheels, monkeypa
     seen = []
     monkeypatch.setattr(nh, "hunt", lambda *a, **k: seen.append(a[0]) or res)
     at = open_home()
+    at.session_state["account"] = member
     at.text_input(key="home-q").input("종로구").run()
     wheels.hit(at, "종로구")
     assert not at.exception and seen == []  # 지역만 골라서는 검색하지 않음
@@ -375,7 +374,9 @@ def test_home_auto_hunt_extracts_and_applies(fakes, notice_dir, wheels, monkeypa
     assert any("② 조건 검수" in m.value for m in at.markdown)
     next(b for b in at.button if b.label == "검수 완료로 저장").click().run()
     assert not at.exception
-    assert (notice_dir / "auto-notice.json").exists()
+    from core.store import saved
+
+    assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["auto-notice"]  # 계정에 저장
     assert at.button(key="home-start").disabled is False
     at.button(key="home-start").click().run()
     assert not at.exception
@@ -409,7 +410,7 @@ def test_uploaded_draft_is_not_overwritten_by_auto_search(fakes, monkeypatch):
     assert at.session_state["draft"]["notice"].notice_id == "uploaded"
 
 
-def test_upload_review_then_start(fakes, notice_dir):
+def test_upload_review_then_start(fakes):
     """공고 업로드 → 추출(초안) → ② 검수 저장 → ③ 후보 건물 찾기 순서. 새 초안이 오면 다시 잠긴다."""
     from core.conditions import NoticeConditions
 

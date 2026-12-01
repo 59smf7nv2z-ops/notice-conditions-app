@@ -798,7 +798,7 @@ def extract_sources(
 def hunt(
     sigungu_cd: str, region_name: str, today: date, has_ordinance: bool,
     session: requests.Session | None = None, auto_provider: LLMProvider | None = None, cache: dict | None = None,
-    refresh: bool = False,
+    refresh: bool = False, known: list[NoticeConditions] | None = None, skip_reviewed: bool = False,
 ) -> HuntResult:
     """검수된 공고(접수 마감 전) → 네이버·보조금 포털 검색 → (auto_provider가 있으면) 올해 글 상위 몇 건을 추출해 합친다.
 
@@ -806,7 +806,8 @@ def hunt(
     검색 후보는 지역·연도별로 저장해 두고 refresh(다시 검색) 때만 새로 찾는다. 출처 하나라도 실패한 결과는 저장하지 않는다.
     cache는 글별 LLM 추출 결과(세션 dict)다.
     """
-    reviewed = [n for n in notices_for(sigungu_cd, load_notices()) if n.reviewed and n.period_status(today)[0] != "CLOSED"]
+    pool = list(known or []) + load_notices()  # known: 계정·세션 공고
+    reviewed = [] if skip_reviewed else [n for n in notices_for(sigungu_cd, pool) if n.reviewed and n.period_status(today)[0] != "CLOSED"]
     if reviewed:
         return HuntResult("reviewed", notices=reviewed, message=f"검수된 공고 {len(reviewed)}건이 있습니다.")
     region = sigungu_cd if re.fullmatch(r"\d{5}", sigungu_cd or "") else region_name

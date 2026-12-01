@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 import re
 
 import pandas as pd
 import streamlit as st
 
-from app import llm_notice, template_editor
+from app import account, llm_notice, template_editor
 from app.state import Ctx
-from core.store import usage
+from core.store import saved, usage
 from core import letters, report, targets
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, label_of, status_labels
 from core.llm import factory
@@ -115,9 +116,26 @@ def _filters(ctx: Ctx, df: pd.DataFrame) -> targets.Filters:
     return f
 
 
+def _save_list(ctx: Ctx, chosen: pd.DataFrame) -> None:
+    """고른 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
+    with st.popover("이 건물 목록 저장", icon=":material/bookmark_add:"):
+        label = st.text_input("목록 이름", value=f"{ctx.region_label} {date.today():%Y-%m-%d}", key="letter-list-name")
+        if st.button("저장", key="letter-list-save", type="primary"):
+            saved.save_building_list(
+                account.current()["account_id"], ctx.sigungu_cd, label.strip() or "건물 목록", ctx.basis,
+                ctx.notice.notice_id if ctx.notice else None, ctx.bjdong_cds, targets.column(chosen, targets.PK).tolist(),
+            )
+            st.toast("건물 목록을 저장했습니다. 처음 화면 '저장한 내역'에서 불러올 수 있습니다.")
+
+
+def _default() -> dict:
+    """아직 손대지 않은 건물의 선택. 저장한 건물 목록을 불러왔으면 목록 밖 건물은 빼 둔다."""
+    return {"include": st.session_state.get("letter_default_include", True), "method": targets.SMS}
+
+
 def _bulk(choices: dict, pks: list[str], field: str, value) -> None:
     for pk in pks:
-        choices.setdefault(pk, {"include": True, "method": targets.SMS})[field] = value
+        choices.setdefault(pk, _default())[field] = value
     st.session_state["letter_rev"] = st.session_state.get("letter_rev", 0) + 1  # 표를 새로 그린다
 
 
@@ -145,12 +163,12 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
             if st.session_state.get("letter-range-done") != (rng, sig):
                 st.session_state["letter-range-done"] = (rng, sig)
                 for i, pk in enumerate(pks):
-                    choices.setdefault(pk, {"include": True, "method": targets.SMS})["include"] = i in on
+                    choices.setdefault(pk, _default())["include"] = i in on
                 st.session_state["letter_rev"] = st.session_state.get("letter_rev", 0) + 1
     key = f"targets-{sig}-{st.session_state.get('letter_rev', 0)}"
     # 편집 중에는 표의 원본을 바꾸지 않는다(바꾸면 표가 처음 위치로 돌아간다)
     if key not in st.session_state or st.session_state.get("letter_base", (None,))[0] != key:
-        picked = [choices.get(pk, {"include": True, "method": targets.SMS}) for pk in pks]
+        picked = [choices.get(pk, _default()) for pk in pks]
         base = pd.DataFrame(
             {
                 "번호": range(1, len(pks) + 1),
@@ -407,6 +425,10 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     st.markdown(
         f"선택 **{len(chosen):,}**건 · 문자 **{len(by[targets.SMS]):,}**건 · 이메일 **{len(by[targets.EMAIL]):,}**건"
     )
+    if st.session_state.get("letter_list_label"):
+        st.caption(f"저장한 건물 목록 '{st.session_state['letter_list_label']}'을 불러왔습니다 · 목록 밖 건물은 빼 두었습니다.")
+    if account.is_member() and not chosen.empty:
+        _save_list(ctx, chosen)
     if chosen.empty:
         st.info("발송할 건물을 하나 이상 고르세요.")
         return
