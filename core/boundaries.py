@@ -8,20 +8,25 @@
 - attrFilter: "emd_cd:=:11110101", "emd_cd:like:11110". like는 부분 일치라 결과를 코드 앞자리로 다시 거른다.
 - geometry=true면 EPSG:4326 MultiPolygon. size 최대 1000.
 
-캐시: 호출 측이 넘기는 dict(세션)만 쓴다.
-TODO: 브이월드 이용약관에서 경계 데이터의 저장이 허용되는지 확인되면 data/cache/boundaries/ 파일 캐시를
-      옵션으로 추가한다. 확인 전에는 구현하지 않는다.
+정적 파일(경량): data/boundaries/{시군구코드}.geojson이 있으면 API를 부르지 않고 쓴다(scripts/build_boundaries.py가 만든다).
+  2D데이터 API는 공공데이터포털에서 '공공저작물 출처표시(공공누리 제1유형)'(2026-12-01 확인) → 출처 표기와 함께 단순화본을 둔다.
+  파일 형식: features마다 properties {level: 'sigungu'|'emd', code, name(전체 이름)}. 약 10m 단순화, 좌표 소수 5자리.
+캐시: 파일이 없는 지역은 실행 중에 받아 호출 측이 넘기는 dict(세션)에만 둔다.
 """
 
 from __future__ import annotations
 
+import json
+import math
 import os
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 DATA_URL = "https://api.vworld.kr/req/data"
+STATIC_DIR = Path(__file__).resolve().parents[1] / "data" / "boundaries"
 TIMEOUT = 30
 PAGE_SIZE = 1000
 MAX_ATTEMPTS = 4
@@ -127,13 +132,78 @@ def fetch_layer(
     return out
 
 
+def _rdp(points: list, eps: float) -> list:
+    """더글라스-포이커(평면 좌표, 미터)."""
+    if len(points) < 3:
+        return points
+    (x1, y1), (x2, y2) = points[0], points[-1]
+    dx, dy = x2 - x1, y2 - y1
+    norm = math.hypot(dx, dy) or 1e-12
+    far, i_far = -1.0, 0
+    for i in range(1, len(points) - 1):
+        x, y = points[i]
+        d = abs(dy * x - dx * y + x2 * y1 - y2 * x1) / norm if (dx or dy) else math.hypot(x - x1, y - y1)
+        if d > far:
+            far, i_far = d, i
+    if far <= eps:
+        return [points[0], points[-1]]
+    return _rdp(points[: i_far + 1], eps)[:-1] + _rdp(points[i_far:], eps)
+
+
+def _simplify_ring(ring: list, tolerance_m: float, digits: int) -> list:
+    lat0 = sum(p[1] for p in ring) / len(ring)
+    kx, ky = 111_320 * math.cos(math.radians(lat0)), 110_540  # 경위도 1도 ≈ 미터
+    pts = [(p[0] * kx, p[1] * ky) for p in ring]
+    keep = _rdp(pts[:-1], tolerance_m) + [pts[-1]] if len(pts) > 4 else pts  # 닫힌 링: 마지막 점은 첫 점과 같다
+    out = [[round(x / kx, digits), round(y / ky, digits)] for x, y in keep]
+    if len(out) < 4:  # 다각형이 사라지지 않게 원래 링(반올림만)
+        out = [[round(p[0], digits), round(p[1], digits)] for p in ring]
+    out[-1] = out[0]
+    return out
+
+
+def simplify(fc: dict, tolerance_m: float = 10.0, digits: int = 5) -> dict:
+    """FeatureCollection(Polygon/MultiPolygon)을 단순화한 사본. 링 하나도 버리지 않는다."""
+    def poly(rings):
+        return [_simplify_ring(r, tolerance_m, digits) for r in rings]
+
+    feats = []
+    for f in fc.get("features", []):
+        g = f.get("geometry") or {}
+        if g.get("type") == "Polygon":
+            g = {"type": "Polygon", "coordinates": poly(g["coordinates"])}
+        elif g.get("type") == "MultiPolygon":
+            g = {"type": "MultiPolygon", "coordinates": [poly(p) for p in g["coordinates"]]}
+        feats.append({"type": "Feature", "properties": f.get("properties", {}), "geometry": g})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def static_layer(sigungu_cd: str) -> dict | None:
+    """정적 경계 파일 → {'sigungu': FC, 'emd': FC}(기존 속성 이름으로). 없으면 None."""
+    path = STATIC_DIR / f"{sigungu_cd}.geojson"
+    if not path.exists():
+        return None
+    feats = json.loads(path.read_text(encoding="utf-8")).get("features", [])
+    out = {"sigungu": [], "emd": []}
+    for f in feats:
+        p = f.get("properties", {})
+        if p.get("level") == "sigungu":
+            props = {"sig_cd": p["code"], "sig_kor_nm": p["name"].split()[-1], "full_nm": p["name"]}
+        else:
+            props = {"emd_cd": p["code"], "emd_kor_nm": p["name"].split()[-1], "full_nm": p["name"]}
+        out[p.get("level", "emd")].append({"type": "Feature", "properties": props, "geometry": f["geometry"]})
+    return {k: {"type": "FeatureCollection", "features": v} for k, v in out.items()}
+
+
 def sigungu_boundary(sigungu_cd: str, **kw) -> dict:
-    return fetch_layer(SIGUNGU, f"sig_cd:=:{sigungu_cd}", **kw)
+    s = static_layer(sigungu_cd)
+    return s["sigungu"] if s and s["sigungu"]["features"] else fetch_layer(SIGUNGU, f"sig_cd:=:{sigungu_cd}", **kw)
 
 
 def emd_boundaries(sigungu_cd: str, **kw) -> dict:
-    """시군구 안의 읍면동 경계 전체."""
-    return fetch_layer(EMD, f"emd_cd:like:{sigungu_cd}", code_prefix=sigungu_cd, **kw)
+    """시군구 안의 읍면동 경계 전체(정적 파일이 있으면 그것)."""
+    s = static_layer(sigungu_cd)
+    return s["emd"] if s and s["emd"]["features"] else fetch_layer(EMD, f"emd_cd:like:{sigungu_cd}", code_prefix=sigungu_cd, **kw)
 
 
 def ri_boundaries(emd_cd: str, **kw) -> dict:
