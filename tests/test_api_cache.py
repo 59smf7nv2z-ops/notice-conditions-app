@@ -1,0 +1,89 @@
+"""대장·공고 검색 결과 캐시(core/store/cache.py, notice_hunter.hunt). 다시 조회할 때까지 쓰고, 갱신 실패 때 지우지 않는다."""
+
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from core import building_api
+from core import notice_hunter as nh
+from core.store import cache, db
+
+TODAY = date(2026, 12, 1)
+
+
+@pytest.fixture(autouse=True)
+def _db():
+    db.migrate()
+
+
+def dong_result(area: float = 123.4) -> building_api.DongResult:
+    cols = {c: [""] for c in building_api.COLUMNS}
+    df = pd.DataFrame(cols).astype("object")
+    df["bjdongCd"], df["platGbCd"], df["mgmBldrgstPk"], df["bun"] = ["01010"], ["0"], ["11110-100"], ["0012"]
+    for c in building_api.NUMERIC_COLUMNS:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["totArea"] = [area]
+    return building_api.DongResult(df=df, total_count=1, api_calls=1, seconds=0.1, missing_fields=["x"], warnings=["w"])
+
+
+def test_dong_cache_roundtrip_keeps_string_codes(monkeypatch):
+    original = dong_result()
+    monkeypatch.setattr(building_api, "fetch_dong", lambda sgg, bjd, **k: original)
+    cache.fetch_dong_cached("11110", "10100")
+    monkeypatch.setattr(building_api, "fetch_dong", lambda *a, **k: pytest.fail("API를 다시 부르면 안 된다"))
+    hit = cache.fetch_dong_cached("11110", "10100")
+    assert hit.api_calls == 0 and hit.missing_fields == ["x"] and hit.warnings == ["w"]
+    pd.testing.assert_frame_equal(hit.df, original.df, check_dtype=False)
+    assert hit.df.loc[0, "bjdongCd"] == "01010" and hit.df.loc[0, "bun"] == "0012"  # 코드가 숫자로 바뀌지 않는다
+    assert cache.fetched_at_dong("11110", "10100") is not None and cache.fetched_at_dong("11110", "99999") is None
+
+
+def test_refresh_calls_api_and_overwrites(monkeypatch):
+    monkeypatch.setattr(building_api, "fetch_dong", lambda *a, **k: dong_result(100.0))
+    cache.fetch_dong_cached("11110", "10100")
+    monkeypatch.setattr(building_api, "fetch_dong", lambda *a, **k: dong_result(200.0))
+    assert cache.fetch_dong_cached("11110", "10100", refresh=True).df.loc[0, "totArea"] == 200.0
+    assert cache.fetch_dong_cached("11110", "10100").df.loc[0, "totArea"] == 200.0
+
+
+def test_refresh_failure_keeps_old_cache(monkeypatch):
+    monkeypatch.setattr(building_api, "fetch_dong", lambda *a, **k: dong_result(100.0))
+    cache.fetch_dong_cached("11110", "10100")
+
+    def down(*a, **k):
+        raise building_api.BuildingApiServerError("99", "서버 오류")
+
+    monkeypatch.setattr(building_api, "fetch_dong", down)
+    with pytest.raises(building_api.BuildingApiServerError):
+        cache.fetch_dong_cached("11110", "10100", refresh=True)
+    assert cache.fetch_dong_cached("11110", "10100").df.loc[0, "totArea"] == 100.0
+
+
+def test_hunt_cached_until_refresh(monkeypatch):
+    monkeypatch.setattr(nh, "load_notices", lambda: [])
+    calls = []
+    cand = nh.Candidate("종로구 소규모 노후 건축물 안전점검 신청", "https://www.jongno.go.kr/1", "www.jongno.go.kr", "2026-03-01", "web",
+                        score=9, year=2026, region_codes=["11110"])
+    monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: calls.append("naver") or ([cand], 3))
+    monkeypatch.setattr(nh, "bojo_candidates", lambda *a, **k: calls.append("bojo") or [])
+    first = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    second = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    assert calls == ["naver", "bojo"] and second.candidates == first.candidates and "저장된 검색 결과" in second.message
+    nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True, refresh=True)
+    assert calls == ["naver", "bojo", "naver", "bojo"]
+
+
+def test_hunt_not_cached_when_a_source_failed(monkeypatch):
+    monkeypatch.setattr(nh, "load_notices", lambda: [])
+    calls = []
+    monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: calls.append("naver") or ([], 3))
+
+    def down(*a, **k):
+        calls.append("bojo")
+        raise nh.HunterError("보조금통합포털 연결 실패")
+
+    monkeypatch.setattr(nh, "bojo_candidates", down)
+    nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    assert calls == ["naver", "bojo", "naver", "bojo"]  # 실패한 결과는 저장하지 않아 다음에 다시 찾는다

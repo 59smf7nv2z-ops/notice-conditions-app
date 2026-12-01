@@ -7,7 +7,7 @@ import streamlit as st
 
 from app import cache_view
 from app.state import Ctx
-from core.store import usage
+from core.store import cache, usage
 from core import building_api
 from core.building_cache import BuildingNotFound, search_building, upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
@@ -45,7 +45,7 @@ def banners(ctx: Ctx) -> None:
                    + (f" · {o.note}" if o.note else ""))
 
 
-def _run(ctx: Ctx, dongs: list[str], fetch: bool) -> RegionResult:
+def _run(ctx: Ctx, dongs: list[str], fetch: bool, refresh: bool = False) -> RegionResult:
     bar = st.progress(0.0, "준비 중") if fetch else None
     res = run_region(
         ctx.sigungu_cd,
@@ -58,7 +58,7 @@ def _run(ctx: Ctx, dongs: list[str], fetch: bool) -> RegionResult:
         results_cache=st.session_state["results"],
         options=ctx.options,
         test_mode=ctx.test_mode,
-        fetch=None if fetch else _no_fetch,
+        fetch=(lambda sgg, b: cache.fetch_dong_cached(sgg, b, refresh=refresh)) if fetch else _no_fetch,
         persist=(lambda sgg, _b, df: upsert_from_title_df(sgg, df)) if fetch else None,
     )
     if bar:
@@ -209,6 +209,8 @@ def render(ctx: Ctx) -> RegionResult | None:
 
     queried: set = st.session_state["queried"].setdefault(ctx.sigungu_cd, set())
     new = [b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) not in st.session_state["raw"]]
+    stored = {b: cache.fetched_at_dong(ctx.sigungu_cd, b) for b in ctx.bjdong_cds}
+    new = [b for b in new if not stored[b]]  # 저장된 대장은 API를 부르지 않으니 허용량 확인에서 뺀다
     ready = True
     if ctx.all_selected and new:
         key = (ctx.sigungu_cd, tuple(new))
@@ -223,10 +225,22 @@ def render(ctx: Ctx) -> RegionResult | None:
             st.warning(f"읍·면·동 {len(new)}곳 · 건물 약 {est['buildings']:,}건 · 건축물대장 조회 약 {est['calls']:,}회(하루 허용량에서 차감)")
             ready = st.checkbox("확인했습니다. 조회를 진행합니다.")
 
-    if st.button("조회·판정", type="primary", disabled=not ready):
+    saved = sorted(v for v in stored.values() if v)
+    if saved:
+        st.caption(f"저장된 대장 {len(saved)}개 동은 API를 부르지 않고 씁니다(가장 오래된 조회 {saved[0][:10]}). "
+                   "최신 대장이 필요하면 '대장 다시 조회'를 누르세요.")
+    c1, c2 = st.columns([1, 1])
+    run = c1.button("조회·판정", type="primary", disabled=not ready)
+    refresh = c2.button("대장 다시 조회(API)", key="region-refresh", disabled=not saved, help="저장된 대장을 버리지 않고 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
+    if refresh:  # 고른 동을 새로 받는다: 세션의 대장·판정 결과를 비운다
+        for b in ctx.bjdong_cds:
+            st.session_state["raw"].pop((ctx.sigungu_cd, b), None)
+        for k in [k for k in st.session_state["results"] if k[:2] in {(ctx.sigungu_cd, b) for b in ctx.bjdong_cds}]:
+            st.session_state["results"].pop(k)
+    if run or refresh:
         try:
             usage.guard("building_api")
-            res = _run(ctx, ctx.bjdong_cds, fetch=True)
+            res = _run(ctx, ctx.bjdong_cds, fetch=True, refresh=refresh)
         except (building_api.BuildingApiAuthError, usage.LimitExceeded) as e:
             st.error(str(e))
             return None

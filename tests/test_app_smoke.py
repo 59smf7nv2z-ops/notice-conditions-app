@@ -512,3 +512,13 @@ def test_reviewed_notice_shows_its_conditions(fakes, wheels, monkeypatch):
     assert not at.exception
     line = "사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택"
     assert any(line in s.value for s in at.success) and any(line in m.value for m in at.markdown)
+
+
+def test_registry_cache_reused_across_sessions_and_refresh(fakes):
+    """다른 세션에서 같은 동을 조회하면 저장된 대장을 쓴다(API 0회). '대장 다시 조회'는 새로 받는다."""
+    run_query(open_work())
+    assert fakes == ["10100"]
+    at = run_query(open_work())  # 새 세션(세션의 대장 없음)
+    assert fakes == ["10100"] and any("저장된 대장 1개 동" in c.value for c in at.caption)
+    at.button(key="region-refresh").click().run()
+    assert not at.exception and fakes == ["10100", "10100"]

@@ -56,7 +56,7 @@ def _set_draft(sgg: str, a: nh.AutoExtract, provider_name: str) -> str:
     return region
 
 
-def search(sgg: str, label: str, eval_date: date, has_ordinance: bool) -> nh.HuntResult:
+def search(sgg: str, label: str, eval_date: date, has_ordinance: bool, refresh: bool = False) -> nh.HuntResult:
     """'검색' 버튼: 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 최대 3건을 추출해 합친다. 합치면 초안을 열고 다시 그린다."""
     hunts = _hunts()
     stt = factory.status("extract")
@@ -71,7 +71,7 @@ def search(sgg: str, label: str, eval_date: date, has_ordinance: bool) -> nh.Hun
         provider = None  # 올린 공고문에서 뽑은 조건이 있으면 검색만 한다(덮어쓰지 않음)
     with st.spinner(f"{label} 공고 찾는 중" + ("" if provider is None else " · 찾으면 바로 조건 추출")):
         try:
-            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache())
+            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache(), refresh=refresh)
         except nh.HunterError as e:
             res = nh.HuntResult("none", message=str(e))
     hunts[sgg] = res
@@ -149,7 +149,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     hunts = _hunts()
     c1, c2 = st.columns([1, 3])
     if c1.button("다시 검색" if sgg in hunts else "공고 검색", key=f"{prefix}-hunt-btn", icon=":material/search:"):
-        search(sgg, label, eval_date, has_ordinance)
+        search(sgg, label, eval_date, has_ordinance, refresh=sgg in hunts)  # '다시 검색'은 저장된 검색 결과를 쓰지 않는다
     res: nh.HuntResult | None = hunts.get(sgg)
     if res is None:
         c2.caption("'공고 검색'을 누르면 네이버와 보조금통합포털(지방보조사업)에서 이 지역 공고를 찾아 조건을 추출합니다.")

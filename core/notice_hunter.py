@@ -23,10 +23,11 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from functools import lru_cache
 from email.utils import parsedate_to_datetime
@@ -40,6 +41,7 @@ from core import regions
 from core.conditions import NoticeConditions
 from core.llm.base import LLMProvider, Part
 from core.notices import load_notices, notices_for
+from core.store import cache as api_cache
 from core.store import usage
 
 USER_AGENT = "notice-conditions-bot/0.1 (+municipal building safety tool)"
@@ -736,15 +738,43 @@ def extract_sources(
 def hunt(
     sigungu_cd: str, region_name: str, today: date, has_ordinance: bool,
     session: requests.Session | None = None, auto_provider: LLMProvider | None = None, cache: dict | None = None,
+    refresh: bool = False,
 ) -> HuntResult:
-    """검수된 공고(접수 마감 전) → 네이버 검색 → (auto_provider가 있으면) 올해 글 상위 몇 건을 추출해 합친다.
+    """검수된 공고(접수 마감 전) → 네이버·보조금 포털 검색 → (auto_provider가 있으면) 올해 글 상위 몇 건을 추출해 합친다.
 
     region_name은 화면 표시용. 검색어는 시군구코드로 만든다(search_target).
+    검색 후보는 지역·연도별로 저장해 두고 refresh(다시 검색) 때만 새로 찾는다. 출처 하나라도 실패한 결과는 저장하지 않는다.
+    cache는 글별 LLM 추출 결과(세션 dict)다.
     """
     reviewed = [n for n in notices_for(sigungu_cd, load_notices()) if n.reviewed and n.period_status(today)[0] != "CLOSED"]
     if reviewed:
         return HuntResult("reviewed", notices=reviewed, message=f"검수된 공고 {len(reviewed)}건이 있습니다.")
     region = sigungu_cd if re.fullmatch(r"\d{5}", sigungu_cd or "") else region_name
+    key, saved = f"{region}:{today.year}", ""
+    hit = None if refresh else api_cache.get("hunt", key)
+    if hit:
+        d = json.loads(hit[0])
+        cands, calls, note, n_bojo = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"]
+        saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 검색'을 누르세요."
+    else:
+        cands, calls, note, n_bojo = _search(region, today, session)
+        if not note:  # 네이버 미설정·포털 실패가 없을 때만 저장(다음에 다시 찾게)
+            api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo}, ensure_ascii=False))
+    if not cands:
+        return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance) + saved)
+    res = HuntResult("search", candidates=cands, calls=calls,
+                     message=note + f"검색 후보 {len(cands)}건" + (f"(보조금통합포털 지방보조사업 {n_bojo}건)." if n_bojo else ".") + saved)
+    if auto_provider is not None:
+        picks = auto_pick(cands)
+        if picks:
+            res.auto = extract_sources(picks, auto_provider, sigungu_cd, session, max_sources=AUTO_MAX_SOURCES, cache=cache)
+        else:
+            res.message += " 올해 공고로 보이는 글이 없어 자동 추출은 하지 않았습니다. 링크를 골라 추출하세요."
+    return res
+
+
+def _search(region: str, today: date, session: requests.Session | None) -> tuple[list[Candidate], int, str, int]:
+    """네이버 + 보조금 포털. (관련도순 후보, 네이버 호출 수, 실패 안내, 포털 후보 수). 실패 안내가 있으면 저장하지 않는다."""
     cands, calls, note = [], 0, ""
     try:
         cands, calls = search_candidates(region, today, session)
@@ -754,18 +784,7 @@ def hunt(
         bojo = bojo_candidates(region, today, session)
     except (HunterError, requests.RequestException) as e:
         bojo, note = [], note + f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
-    cands = sorted(cands + bojo, key=lambda c: c.score, reverse=True)  # 같은 점수는 네이버 글이 앞(안정 정렬)
-    if not cands:
-        return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance))
-    res = HuntResult("search", candidates=cands, calls=calls,
-                     message=note + f"검색 후보 {len(cands)}건" + (f"(보조금통합포털 지방보조사업 {len(bojo)}건)." if bojo else "."))
-    if auto_provider is not None:
-        picks = auto_pick(cands)
-        if picks:
-            res.auto = extract_sources(picks, auto_provider, sigungu_cd, session, max_sources=AUTO_MAX_SOURCES, cache=cache)
-        else:
-            res.message += " 올해 공고로 보이는 글이 없어 자동 추출은 하지 않았습니다. 링크를 골라 추출하세요."
-    return res
+    return sorted(cands + bojo, key=lambda c: c.score, reverse=True), calls, note, len(bojo)  # 같은 점수는 네이버 글이 앞
 
 
 def _fallback(has_ordinance: bool) -> str:
