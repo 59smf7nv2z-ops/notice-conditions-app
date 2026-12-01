@@ -90,3 +90,11 @@ def journey_page(browser):
     page = ctx.new_page()
     yield page
     ctx.close()
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    """각 테스트의 결과를 item.rep_call 등에 붙인다(흐름 테스트가 앞 단계 실패를 보고 뒤 단계를 건너뛰게)."""
+    outcome = yield
+    rep = outcome.get_result()
+    setattr(item, f"rep_{rep.when}", rep)

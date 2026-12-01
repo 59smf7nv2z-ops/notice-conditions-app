@@ -78,3 +78,11 @@ def test_naver_map_click_and_zoom(page: Page, harness):
     assert page.locator(".nm-bubble").count() == 0
     page.locator(".nm-map svg[role=img]").first.click(force=True)  # 핀이 겹치면 맨 위 핀이 눌린다(어느 핀이든 pick)
     page.get_by_text("pick=p").wait_for(timeout=WAIT)
+
+
+def test_switching_region_replaces_all_boundaries(page: Page, harness):
+    open_map(page, harness + "/?n=50")
+    count = "() => document.querySelector('.nm-wrap')._map.data.getAllFeature().length"
+    assert page.evaluate(count) == 3  # 시군구 1 + 동 2
+    page.get_by_role("button", name="다른 시군구로 바꾸기").click()
+    page.wait_for_function(count + " === 2", timeout=WAIT)  # 옛 경계 3개가 모두 지워지고 새 경계 2개만

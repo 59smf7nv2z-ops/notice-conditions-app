@@ -124,7 +124,7 @@ function draw(root) {
   }
   if (root._geoId !== d.map_id) {  // 다른 시·군·구: 경계를 갈아 끼운다
     root._geoId = d.map_id;
-    const old = []; map.data.forEach(f => old.push(f)); old.forEach(f => map.data.removeFeature(f));
+    map.data.getAllFeature().slice().forEach(f => map.data.removeFeature(f));  // Data.forEach는 콜백이 참을 돌려주면 멈춘다
     for (const fc of [d.sigungu, d.emd]) if (fc && fc.features && fc.features.length) map.data.addGeoJson(fc);
   }
   map.data.setStyle(f => style(root, f));

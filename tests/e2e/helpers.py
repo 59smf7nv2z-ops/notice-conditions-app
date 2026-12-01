@@ -45,9 +45,10 @@ def start_guest(page: Page, url: str) -> None:
 
 
 def pick_region(page: Page, sido: str, gu: str) -> None:
-    page.get_by_text("지역 선택").first.click()
-    page.get_by_role("listbox", name="도·특별시·광역시").get_by_role("option", name=sido, exact=True).click()
-    page.get_by_role("option", name=gu, exact=True).first.click(timeout=WAIT)
+    if page.get_by_role("listbox", name="도·특별시·광역시").count() == 0:  # '지역 선택'은 누를 때마다 열고 닫는다
+        page.get_by_text("지역 선택").first.click()
+    click(page.get_by_role("listbox", name="도·특별시·광역시").first.get_by_role("option", name=sido, exact=True))
+    click(page.get_by_role("option", name=gu, exact=True).first)
 
 
 def seed_ledger(sgg: str, bjdong: str, items: list[dict]) -> None:
@@ -59,10 +60,23 @@ def seed_ledger(sgg: str, bjdong: str, items: list[dict]) -> None:
 
 
 def pick_dong(page: Page, name: str) -> None:
-    page.get_by_role("combobox", name="읍·면·동(여러 개)").click()
+    """읍·면·동 칸에 이름을 쳐서 펼친 목록의 그 동을 누른다.
+
+    휠을 막 고른 뒤에는 휠이 포커스를 잠깐 되가져가 펼친 목록이 닫힐 수 있다 → 목록이 열릴 때까지 다시 누른다.
+    """
+    box = page.get_by_role("combobox", name="읍·면·동(여러 개)")
+    menu = page.locator('[data-testid="stMultiSelectDropdown"]')
+    for _ in range(5):
+        settle(page)
+        box.click(timeout=WAIT)
+        page.wait_for_timeout(300)
+        if menu.count():
+            break
     page.keyboard.type(name)
-    page.keyboard.press("Enter")
+    menu.get_by_role("option", name=name, exact=True).first.click(timeout=WAIT)
     page.keyboard.press("Escape")
+    settle(page)
+    expect(page.locator("[data-testid=stMultiSelect]").first).to_contain_text(name, timeout=WAIT)
 
 
 def run_judgement(page: Page) -> None:
