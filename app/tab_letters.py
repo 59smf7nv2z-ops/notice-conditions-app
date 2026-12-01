@@ -9,7 +9,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-from app import account, llm_notice, template_editor
+from app import account, close_on_pick, llm_notice, template_editor
 from app.state import Ctx
 from core.store import saved, usage
 from core import letters, report, targets
@@ -94,19 +94,21 @@ def _rule(ctx: Ctx, base: pd.DataFrame, name: str) -> targets.Rule:
             else:
                 r.text = _kept(st.text_input, f"{name}에 포함된 글자(쉼표로 여러 개)", f"t-{name}", "")
         with right:
-            r.exclude = _kept(st.checkbox, "해당 건물 빼기", f"x-{name}", False)
+            r.exclude = _kept(st.toggle, "해당 건물 빼기", f"x-{name}", False)
     return r
 
 
 def _filters(ctx: Ctx, df: pd.DataFrame) -> targets.Filters:
+    # 선택지가 적은 것은 펼침 창 없는 pills로(고르면 바로 반영). 값이 많은 목록은 close_on_pick이 고를 때 닫는다
     status = _kept(
-        st.multiselect, "판정 상태", "statuses", [CANDIDATE], options=list(targets.SENDABLE), format_func=status_labels(ctx.basis).get
+        st.pills, "판정 상태", "statuses", [CANDIDATE], options=list(targets.SENDABLE), selection_mode="multi",
+        format_func=status_labels(ctx.basis).get,
     )
     f = targets.Filters(statuses=status)
     base = df[df["status"].isin(status)]
     names = _kept(
-        st.multiselect, "필터할 항목 추가", "fields", [], options=list(targets.FIELDS),
-        placeholder="엑셀의 열 필터처럼, 거를 항목을 고르세요",
+        st.pills, "필터할 항목 추가", "fields", [], options=list(targets.FIELDS), selection_mode="multi",
+        help="엑셀의 열 필터처럼, 거를 항목을 고르세요",
     )
     f.rules = [_rule(ctx, base, name) for name in names]
     # 지도에서 고른 건물 중 지금 조회 결과에 있는 것만(다른 지역에서 고른 것은 무시)
@@ -409,6 +411,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         st.warning("시험용(다른 지역 공고) 결과입니다. 실제 발송용으로 쓰지 마세요.")
 
     st.markdown("##### 1. 대상 좁히기")
+    close_on_pick.render()
     _priority_card(ctx)
     filters = _filters(ctx, res.df)
     rows = targets.apply(res.df, filters)

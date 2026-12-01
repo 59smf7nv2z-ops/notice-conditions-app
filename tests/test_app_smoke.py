@@ -252,17 +252,17 @@ def test_letters_send_method_and_confirm(fakes):
     assert [d.label for d in csvs(at)] == ["이메일용 CSV (2건)"]
     next(c for c in at.checkbox if c.label.startswith("대상과 문구")).check().run()
     assert not csvs(at)[0].disabled
-    at.multiselect(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
+    at.pills(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
     # 앞에서 고른 방법은 유지, 새로 들어온 건물은 문자. 대상이 바뀌면 다시 확인받는다
     assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
     assert all(d.disabled for d in csvs(at))
     at.button(key="step-2").click().run()
     at.button(key="step-3").click().run()
-    assert at.multiselect(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
+    assert at.pills(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
     assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
     next(b for b in at.button if b.label == "모두 해제").click().run()
     assert not csvs(at) and not at.exception
-    at.multiselect(key="lf-fields").set_value(["연면적(㎡)"]).run()
+    at.pills(key="lf-fields").set_value(["연면적(㎡)"]).run()
     at.number_input(key="lf-hi-연면적(㎡)").set_value(1.0).run()
     assert any("조건에 맞는 건물이 없습니다" in i.value for i in at.info) and not at.exception
     assert fakes == ["10100"]
