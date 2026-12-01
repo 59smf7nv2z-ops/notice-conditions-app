@@ -16,6 +16,7 @@ import streamlit as st
 from app import llm_notice, sidebar
 from core.store import usage
 from core import notice_hunter as nh
+from core import source_check
 from core.llm import factory
 from core.llm.base import LLMError, usage_summary
 from core.notice_merge import SOURCE_LABEL
@@ -149,6 +150,22 @@ def _cand_row(c: nh.Candidate, value: bool, key: str, today: date) -> bool:
     return on
 
 
+BLOCK_HINT = ("네이버는 정상인데 보조금통합포털만 연결되지 않습니다. 국내 사이트가 해외 접속을 막는 것으로 보입니다"
+              "(서버가 해외에 있을 때 흔함). 국내 서버에서 실행하면 해결됩니다.")
+
+
+def _diagnostics(res: nh.HuntResult) -> None:
+    """검색 출처별 연결 결과(이번 검색에서 마지막 요청). 문제가 있으면 펼쳐 둔다."""
+    if not res.diagnostics:
+        return
+    bad = [d for d in res.diagnostics if not d.ok]
+    with st.expander("검색 출처 연결 상태" + (" · 문제 있음" if bad else ""), expanded=bool(bad)):
+        for d in res.diagnostics:
+            st.markdown(f"{'✓' if d.ok else '✗'} {source_check.SOURCE_NAME.get(d.source, d.source)}: {d.detail}")
+        if source_check.overseas_block_likely(res.diagnostics):
+            st.warning(BLOCK_HINT)
+
+
 def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: str) -> None:
     """후보 목록과 여러 글 추출·합성."""
     hunts = _hunts()
@@ -161,6 +178,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
         c2.caption("'공고 검색'을 누르면 " + " · ".join(nh.SOURCES) + "에서 이 지역 공고를 찾아 조건을 추출합니다.")
         return
     c2.caption(res.message + (f" (검색 호출 {res.calls}회)" if res.calls else ""))
+    _diagnostics(res)
     if res.stage == "reviewed":
         for n in res.notices:
             link = f" · [원문]({n.source_url})" if n.source_url else ""

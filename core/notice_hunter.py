@@ -24,9 +24,11 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import os
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from functools import lru_cache
@@ -37,7 +39,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 from dotenv import load_dotenv
 
-from core import regions
+from core import regions, source_check
 from core.conditions import NoticeConditions
 from core.llm.base import LLMProvider, Part
 from core.notices import load_notices, notices_for
@@ -45,6 +47,20 @@ from core.store import cache as api_cache
 from core.store import usage
 
 USER_AGENT = "notice-conditions-bot/0.1 (+municipal building safety tool)"
+log = logging.getLogger(__name__)
+_diags: ContextVar[list | None] = ContextVar("hunt_diagnostics", default=None)  # 이번 검색의 연결 진단(hunt가 연다)
+
+
+def _diagnose(source: str, t0: float, exc: Exception | None = None, response: requests.Response | None = None) -> None:
+    """요청 하나의 결과를 이번 검색 진단에 더하고, 실패면 로그에 남긴다(주소의 검색어·키는 남기지 않는다)."""
+    d = source_check.classify(source, exc=exc, response=response, ms=int((time.perf_counter() - t0) * 1000))
+    bucket = _diags.get()
+    if bucket is not None:
+        bucket.append(d)
+    if not d.ok:
+        log.warning("source=%s kind=%s ms=%d", d.source, d.kind, d.ms)
+
+
 SOURCES = ("네이버 검색 API(웹문서·뉴스)", "보조금통합포털 지방보조사업")  # 화면에 적는 공고 검색 출처(실제로 부르는 것만)
 TIMEOUT = 15
 MAX_PAGE_BYTES = 3 * 1024 * 1024
@@ -110,6 +126,7 @@ class HuntResult:
     message: str = ""
     calls: int = 0
     auto: "AutoExtract | None" = None
+    diagnostics: list = field(default_factory=list)  # source_check.Diagnosis, 출처마다 마지막 결과(저장된 검색 결과면 비어 있음)
 
 
 # ---------------------------------------------------------------- 네이버 검색
@@ -382,11 +399,14 @@ def search_candidates(region_name: str, today: date, session: requests.Session |
         if not url:
             continue  # 웹문서 엔드포인트가 설정되지 않음
         params = {"query": q, "display": display, "start": 1, **cfg.get("extra_params", {}), **extra}
+        t0 = time.perf_counter()
         try:
             usage.record("search_api")
             r = session.get(url, params=params, headers=headers, timeout=TIMEOUT)
         except requests.RequestException as e:
+            _diagnose("naver", t0, exc=e)
             raise HunterError("네이버 검색에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.") from e
+        _diagnose("naver", t0, response=r)
         calls += 1
         if r.status_code in (401, 403):
             raise HunterError("네이버 검색 인증 실패: Client ID·Secret과 NAVER_API_STYLE을 확인하세요.")
@@ -471,15 +491,19 @@ def _bojo_post(session: requests.Session, path: str, data: dict, ajax: bool = Fa
     for attempt in range(BOJO_TRIES):
         if attempt:
             time.sleep(attempt)
+        t0 = time.perf_counter()
         try:
             usage.record("search_api")
             r = session.post(f"{BOJO}{path}", headers=headers, data=data, timeout=BOJO_TIMEOUT)
-        except requests.Timeout:
+        except requests.Timeout as e:
+            _diagnose("bojo", t0, exc=e)
             err = HunterError("보조금통합포털 응답 시간 초과")
             continue
-        except requests.RequestException:
+        except requests.RequestException as e:
+            _diagnose("bojo", t0, exc=e)
             err = HunterError("보조금통합포털 연결 실패")
             continue
+        _diagnose("bojo", t0, response=r)
         if r.status_code < 500 and "시스템오류" not in r.text[:2000]:
             return r
         err = HunterError(f"보조금통합포털 서버 오류(HTTP {r.status_code})")
@@ -786,22 +810,29 @@ def hunt(
     if reviewed:
         return HuntResult("reviewed", notices=reviewed, message=f"검수된 공고 {len(reviewed)}건이 있습니다.")
     region = sigungu_cd if re.fullmatch(r"\d{5}", sigungu_cd or "") else region_name
-    key, saved = f"{region}:{today.year}", ""
+    key, saved, diagnostics = f"{region}:{today.year}", "", []
     hit = None if refresh else api_cache.get("hunt", key)
     if hit:
         d = json.loads(hit[0])
         cands, calls, note, n_bojo, widened = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"], d.get("widened", False)
         saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 검색'을 누르세요."
     else:
-        cands, calls, note, n_bojo, widened = _search(region, today, session)
+        token = _diags.set([])
+        try:
+            cands, calls, note, n_bojo, widened = _search(region, today, session)
+        finally:
+            got = _diags.get() or []
+            _diags.reset(token)
+        diagnostics = list({d.source: d for d in got}.values())  # 출처마다 마지막 결과
         if not note:  # 네이버 미설정·포털 실패가 없을 때만 저장(다음에 다시 찾게)
             api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo, "widened": widened},
                                                   ensure_ascii=False))
     if widened:
         saved = " 시·군·구 공고가 없어 시·도 단위로 넓혀 찾았습니다." + saved
     if not cands:
-        return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance) + saved)
-    res = HuntResult("search", candidates=cands, calls=calls,
+        return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance) + saved,
+                          diagnostics=diagnostics)
+    res = HuntResult("search", candidates=cands, calls=calls, diagnostics=diagnostics,
                      message=note + f"검색 후보 {len(cands)}건" + (f"(보조금통합포털 지방보조사업 {n_bojo}건)." if n_bojo else ".") + saved)
     if auto_provider is not None:
         picks = auto_pick(cands)
