@@ -312,7 +312,7 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
             "원하는 방향(선택)", key=f"request-{method}", height=80,
             placeholder="예: 어르신이 읽기 쉽게, 무료라는 점을 앞에, 세 문장 이내",
         )
-        st.file_uploader("전에 쓰던 안내문 올리기(선택 · 형식과 말투 참고)", type=["txt", "docx", "hwp", "hwpx", "pdf"],
+        st.file_uploader("전에 쓰던 안내문 올리기(선택 · 형식과 말투 참고 · 8MB 이하)", type=["txt", "docx", "hwp", "hwpx", "pdf"],
                          key=f"example-{method}")
         st.caption("AI에는 공고의 접수 정보, 위 요청, 올린 안내문의 글만 보냅니다. 건물 정보는 보내지 않습니다. "
                    "요청이나 올린 글에 이름·연락처가 있으면 지우고 보내세요.")

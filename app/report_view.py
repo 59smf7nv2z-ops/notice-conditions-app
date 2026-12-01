@@ -62,7 +62,7 @@ def _summary(doc: doc_parse.Doc) -> str:
 
 def _pick_template(ss) -> None:
     """올린 파일 또는 저장한 틀 → ss['rp_doc'] = (이름, Doc)."""
-    up = st.file_uploader("보고서 틀 올리기", type=["docx", "hwpx", "hwp", "pdf"], key="rp-file",
+    up = st.file_uploader("보고서 틀 올리기 (8MB 이하)", type=["docx", "hwpx", "hwp", "pdf"], key="rp-file",
                           help="HWP는 LibreOffice로 바꿔 읽습니다. 표 구조가 깨지면 HWPX·DOCX로 저장해 올려 주세요.")
     if up is not None and ss.get("rp_upload", (None,))[0] != up.name:
         ss["rp_upload"] = (up.name, up.getvalue())
