@@ -12,7 +12,7 @@ import streamlit as st
 from app import account, close_on_pick, llm_notice, template_editor
 from app.state import Ctx
 from core.store import saved, usage
-from core import letters, report, targets
+from core import doc_parse, letters, report, targets
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, label_of, status_labels
 from core.llm import factory
 from core.pipeline import RegionResult
@@ -216,16 +216,28 @@ def _load_builtin(method: str) -> None:
     _set_template(method, letters.BUILTIN[tone], f"기본 틀 · {letters.TONES[tone]}")
 
 
+def _decode(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp949", errors="replace")
+
+
 def _load_file(method: str) -> None:
     up = st.session_state.get(f"upload-{method}")
     if up is None:
         return
-    raw = up.getvalue()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("cp949", errors="replace")
-    _set_template(method, text, f"불러온 파일 · {up.name}")
+    _set_template(method, _decode(up.getvalue()), f"불러온 파일 · {up.name}")
+
+
+def _example(method: str) -> str:
+    """AI에 형식·말투 참고로 보낼, 담당자가 올린 기존 안내문의 글."""
+    up = st.session_state.get(f"example-{method}")
+    if up is None:
+        return ""
+    if up.name.lower().endswith(".txt"):
+        return _decode(up.getvalue())
+    return doc_parse.text(doc_parse.parse(up.name, up.getvalue()))
 
 
 def _ask_ai(ctx: Ctx, method: str) -> None:
@@ -236,8 +248,13 @@ def _ask_ai(ctx: Ctx, method: str) -> None:
         return
     tone = st.session_state[f"tone-{method}"]
     request = st.session_state.get(f"request-{method}", "")
+    try:
+        example = _example(method)
+    except doc_parse.DocError as e:
+        st.error(f"올린 안내문을 읽지 못했습니다: {e}")
+        return
     with st.spinner("AI가 문구를 만드는 중"):
-        text, error, used = letters.draft_template_llm(ctx.notice, tone, factory.get_provider("write"), request)
+        text, error, used = letters.draft_template_llm(ctx.notice, tone, factory.get_provider("write"), request, example)
     if error:
         st.error(f"AI 문구를 만들지 못했습니다: {error}")
     elif not used:
@@ -295,7 +312,10 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
             "원하는 방향(선택)", key=f"request-{method}", height=80,
             placeholder="예: 어르신이 읽기 쉽게, 무료라는 점을 앞에, 세 문장 이내",
         )
-        st.caption("AI에는 공고의 접수 정보와 위 요청만 보냅니다. 요청에 이름·연락처를 적지 마세요.")
+        st.file_uploader("전에 쓰던 안내문 올리기(선택 · 형식과 말투 참고)", type=["txt", "docx", "hwp", "hwpx", "pdf"],
+                         key=f"example-{method}")
+        st.caption("AI에는 공고의 접수 정보, 위 요청, 올린 안내문의 글만 보냅니다. 건물 정보는 보내지 않습니다. "
+                   "요청이나 올린 글에 이름·연락처가 있으면 지우고 보내세요.")
         if stt.is_mock:
             st.warning(f"샘플 모드입니다({stt.reason}). .env에 AI 설정을 넣고 앱을 다시 켜면 쓸 수 있습니다.")
         if llm_notice.button("AI로 만들기", key=f"ai-{method}", mock=stt.is_mock, disabled=stt.is_mock):
@@ -326,6 +346,10 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
         )
         b.button("끝에 넣기", key=f"insert-run-{method}", on_click=_insert, args=(method,))
     with st.expander("내 틀 저장·불러오기"):
+        if account.is_member():
+            _saved_templates(method, cur)
+        else:
+            st.caption("로그인하면 틀을 계정에 저장해 두고 다시 불러올 수 있습니다. 지금은 파일로만 저장·불러오기 됩니다.")
         st.download_button(
             "지금 문구를 파일로 저장", cur["text"].encode("utf-8-sig"),
             file_name=f"안내문틀_{targets.METHOD_LABEL[method]}.txt", mime="text/plain", on_click="ignore",
@@ -339,6 +363,33 @@ def _editor(ctx: Ctx, method: str, sample: dict) -> str | None:
     for e in errors:
         st.error(e)
     return None if errors else cur["text"]
+
+
+def _saved_templates(method: str, cur: dict) -> None:
+    """계정에 저장한 안내문 틀(templates, kind='letter'). 문자·이메일 틀은 meta의 method로 나눈다."""
+    aid = account.current()["account_id"]
+    a, b = st.columns([3, 1], vertical_alignment="bottom")
+    name = a.text_input("틀 이름", key=f"tpl-name-{method}", placeholder="예: 어르신용 문자").strip()
+    if b.button("지금 문구 저장", key=f"tpl-save-{method}", disabled=not name):
+        other = next((t for t in saved.list_templates(aid, "letter") if t.name == name and t.meta.get("method") != method), None)
+        if other:  # 같은 이름이면 덮어쓰므로, 다른 방법의 틀을 지우지 않게 막는다
+            st.error(f"{targets.METHOD_LABEL.get(other.meta.get('method'), '다른')} 틀에 같은 이름이 있습니다. 다른 이름을 쓰세요.")
+        else:
+            saved.save_template(aid, "letter", name, cur["text"], {"method": method})
+            st.toast(f"'{name}' 틀을 저장했습니다.")
+    mine = {t.id: t for t in saved.list_templates(aid, "letter") if t.meta.get("method") == method}
+    if not mine:
+        st.caption("저장한 틀이 없습니다.")
+        return
+    c, d, e = st.columns([3, 1, 1], vertical_alignment="bottom")
+    pick = c.selectbox("저장한 틀", list(mine), format_func=lambda i: f"{mine[i].name} ({mine[i].updated_at[:10]})",
+                       key=f"tpl-pick-{method}")
+    if d.button("불러오기", key=f"tpl-load-{method}"):
+        _set_template(method, mine[pick].body, f"저장한 틀 · {mine[pick].name}")
+        st.rerun()  # 편집창은 위에 이미 그려졌다
+    if e.button("지우기", key=f"tpl-del-{method}"):
+        saved.delete_template(aid, pick)
+        st.rerun()
 
 
 def _report(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int,

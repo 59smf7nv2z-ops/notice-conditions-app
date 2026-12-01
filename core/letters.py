@@ -163,12 +163,15 @@ def make_template_llm(notice: NoticeConditions | None, tone: str, provider) -> t
     return text, [], used_llm
 
 
-def draft_template_llm(notice: NoticeConditions | None, tone: str, provider, request: str = "") -> tuple[str, str, bool]:
-    """LLM 초안(검증 전). 반환: (초안, 실패 사유, 실제 LLM 사용 여부). request는 담당자가 적은 요청."""
+def draft_template_llm(notice: NoticeConditions | None, tone: str, provider, request: str = "", example: str = "") -> tuple[str, str, bool]:
+    """LLM 초안(검증 전). 반환: (초안, 실패 사유, 실제 LLM 사용 여부).
+
+    request는 담당자가 적은 방향, example은 담당자가 올린 기존 안내문의 글(형식·말투 참고). 건물 데이터는 보내지 않는다.
+    """
     from core.llm import prompts, usage_log
     from core.llm.base import LLMError, Part, doc_hash
 
-    prompt = prompts.template_prompt(tone, notice_values(notice), request)
+    prompt = prompts.template_prompt(tone, notice_values(notice), request, example)
     try:
         text, usage = provider.generate_text(prompts.TEMPLATE_SYSTEM, prompt)
     except LLMError as e:

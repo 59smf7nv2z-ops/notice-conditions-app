@@ -88,11 +88,17 @@ TEMPLATE_SYSTEM = """너는 구청 건축안전센터의 안내문 '틀'을 쓰�
 6. 틀 본문만 출력한다. 설명이나 코드 블록 표시는 쓰지 않는다."""
 
 
-def template_prompt(tone: str, notice_fields: dict[str, str], request: str = "") -> str:
-    """LLM 입력: 공고 조건(접수기간, 신청방법, 접수처, 문의처, 제출서류)과 말투 지시뿐. 건물 데이터는 넣지 않는다."""
+EXAMPLE_LIMIT = 4000  # 기존 안내문 예시는 앞부분만(형식·말투를 보는 데 충분)
+
+
+def template_prompt(tone: str, notice_fields: dict[str, str], request: str = "", example: str = "") -> str:
+    """LLM 입력: 공고 조건(접수기간, 신청방법, 접수처, 문의처, 제출서류), 말투, 담당자 방향, 기존 안내문 예시. 건물 데이터는 넣지 않는다."""
     lines = [f"말투: {TONE_INSTRUCTIONS[tone]}", "참고할 공고 정보(값을 틀에 직접 쓰지 말고 자리표시자를 쓸 것):"]
     for k in ("접수기간", "신청방법", "접수처", "문의처", "제출서류"):
         lines.append(f"- {k}: {notice_fields.get(k) or '(공고에 없음)'}")
     if request.strip():
         lines.append(f"담당자의 추가 요청(위 규칙과 어긋나면 규칙을 따른다): {request.strip()}")
+    if example.strip():
+        lines.append("담당자가 전에 쓰던 안내문(형식·말투만 참고하고, 이름·연락처·주소·날짜·수치는 옮기지 말고 자리표시자로 바꿀 것):")
+        lines.append(example.strip()[:EXAMPLE_LIMIT])
     return "\n".join(lines)
