@@ -1,7 +1,7 @@
 """탭4 지도 드릴다운 (folium + streamlit-folium).
 
 Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
-Level 2  법정동 단위 대상 핀(MarkerCluster, 상태별 모양·색: 후보 물방울 핀 ✓, 확인 필요 네모 핀 ?, 조례만 원형 핀, 상태 토글)
+Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
 Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
 
 좌표·경계는 st.session_state에만 둔다(브이월드 지오코더 응답은 저장 금지). 배경지도는 OSM:
@@ -13,10 +13,11 @@ from __future__ import annotations
 import folium
 import pandas as pd
 import streamlit as st
-from folium.plugins import BeautifyIcon, MarkerCluster
+from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
 from app import wheel_picker
+from app.map_style import PRIORITY, dong_fill, legend_html, pin_svg
 from app.state import Ctx
 from app.tab_region import detail_panel
 from core.store import cache
@@ -26,18 +27,11 @@ from core.export import result_table
 from core.ordinances import SCALE_RULE_LABEL
 from core.pipeline import RegionResult, run_region
 
-COLORS = {"CANDIDATE": "#2e7d32", "NEEDS_CHECK": "#ef6c00", "ORDINANCE_ONLY": "#1565c0"}
-PRIORITY = ["CANDIDATE", "NEEDS_CHECK", "ORDINANCE_ONLY"]
-# (핀 모양, 안의 아이콘, 범례 기호): 색을 못 구분해도 모양으로 구분되게
-SHAPES = {"CANDIDATE": ("marker", "check", "▼"), "NEEDS_CHECK": ("rectangle", "question", "■"), "ORDINANCE_ONLY": ("circle", "info", "●")}
 
 
-def pin_icon(status: str) -> BeautifyIcon:
-    shape, icon, _ = SHAPES[status]
-    return BeautifyIcon(
-        icon=icon, icon_shape=shape, border_color="#ffffff", border_width=1.5,
-        background_color=COLORS[status], text_color="#ffffff", inner_icon_style="font-size:11px;",
-    )
+def pin_icon(status: str, label: str) -> folium.DivIcon:
+    """물방울 SVG 핀(30×40). 끝점이 좌표에 오도록 anchor를 아래 가운데에."""
+    return folium.DivIcon(html=pin_svg(status, 30, label), icon_size=(30, 40), icon_anchor=(15, 40), class_name="nca-pin")
 CLUSTER_WARN = 2000
 
 
@@ -80,14 +74,6 @@ def _emd_counts(res: RegionResult | None, sgg: str) -> dict[str, dict[str, int]]
         out.setdefault(e, {}).setdefault(s, 0)
         out[e][s] += 1
     return out
-
-
-def _green(n: int, mx: int) -> str:
-    if n <= 0:
-        return "#e8f5e9"
-    t = min(1.0, n / max(1, mx))
-    shades = ["#c8e6c9", "#81c784", "#4caf50", "#2e7d32", "#1b5e20"]
-    return shades[min(len(shades) - 1, int(t * (len(shades) - 1) + 0.5))]
 
 
 def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
@@ -164,7 +150,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             name="법정동",
             style_function=lambda f: {
                 "color": "#546e7a", "weight": 1, "fillOpacity": 0.45,
-                "fillColor": _green(f["properties"]["후보"], mx) if f["properties"]["상태"] != "미조회" else "#bdbdbd",
+                "fillColor": dong_fill(f["properties"]["후보"], mx, f["properties"]["상태"] != "미조회"),
             },
             highlight_function=lambda f: {"weight": 3, "color": "#000"},
             tooltip=folium.GeoJsonTooltip(fields=["full_nm", "상태", "후보", "확인필요"], aliases=["법정동", "상태", status_labels(ctx.basis)[CANDIDATE], "확인필요"]),
@@ -180,7 +166,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                 pks = ",".join(g["mgmBldrgstPk"].astype(str))
                 label = status_labels(ctx.basis)[best] + (f" 외 {len(g) - 1}동" if len(g) > 1 else "")
                 folium.Marker(
-                    [first["lat"], first["lng"]], icon=pin_icon(best),
+                    [first["lat"], first["lng"]], icon=pin_icon(best, label),
                     tooltip=f"{first['platPlc']} · {label} · PK:{pks}",
                 ).add_to(cluster)
 
@@ -189,12 +175,10 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         if focus is not None and not mapped.empty and (mapped["parcel_key"] == focus).any():
             r0 = mapped[mapped["parcel_key"] == focus].iloc[0]
             center, zoom = (r0["lat"], r0["lng"]), 18
-        legend = "".join(
-            f'<span style="color:{COLORS[s]}">{SHAPES[s][2]}</span> {status_labels(ctx.basis)[s]}&nbsp;&nbsp;' for s in PRIORITY
-        ) + '<span style="color:#bdbdbd">■</span> 미조회 동'
+        # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
         m.get_root().html.add_child(folium.Element(
-            f'<div style="position:fixed;bottom:18px;left:18px;z-index:9999;background:#fff;padding:6px 10px;'
-            f'border-radius:6px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend}</div>'
+            '<div style="position:fixed;bottom:28px;right:10px;z-index:9999;background:#fff;padding:6px 10px;'
+            f'border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend_html(ctx.basis)}</div>'
         ))
         out = st_folium(
             m, height=620, use_container_width=True, center=center, zoom=zoom,
