@@ -11,42 +11,11 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from core import building_api
-from core.store import cache, db
+from core.store import cache
+from tests.e2e.helpers import WAIT, pick_region, server_db, start_guest, step
 from tests.test_app_smoke import fake_items
 
 pytestmark = pytest.mark.e2e
-WAIT = 30_000
-
-
-def server_db(monkeypatch, data):
-    monkeypatch.setenv("APP_DB_PATH", str(data / "app.db"))
-    db.migrate()
-
-
-def settle(page: Page) -> None:
-    """앱이 다시 그리기를 마칠 때까지(옛 요소에 붙는 data-stale 표시가 사라질 때까지) 기다린다."""
-    page.wait_for_timeout(150)
-    page.wait_for_function("() => !document.querySelector('[data-stale=true]')", timeout=WAIT)
-
-
-def step(page: Page, name: str) -> None:
-    """단계 표시줄 버튼. 전환 중에는 옛 단계 표시줄이 잠깐 남으므로 다 그린 뒤 누른다."""
-    settle(page)
-    page.get_by_role("button", name=name, exact=True).last.click(timeout=WAIT)
-    settle(page)
-
-
-def start_guest(page: Page, url: str) -> None:
-    page.goto(url)
-    page.get_by_role("tab", name="게스트로 이용").click(timeout=WAIT)
-    page.get_by_role("button", name="게스트로 시작").click()
-    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
-
-
-def pick_region(page: Page, sido: str, gu: str) -> None:
-    page.get_by_text("지역 선택").first.click()
-    page.get_by_role("listbox", name="도·특별시·광역시").get_by_role("option", name=sido, exact=True).click()
-    page.get_by_role("option", name=gu, exact=True).first.click(timeout=WAIT)
 
 
 def test_signup_consent_login(app_server, page: Page):

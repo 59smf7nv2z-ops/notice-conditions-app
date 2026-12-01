@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.test_phase1 import WAIT, start_guest
+from tests.e2e.helpers import WAIT, start_guest
 
 pytestmark = pytest.mark.e2e
 DUMMY = ("고르세요", "골라 주세요")

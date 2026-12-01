@@ -3,8 +3,8 @@
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.test_phase1 import WAIT, settle, step
-from tests.e2e.test_phase3 import to_candidates
+from tests.e2e.helpers import WAIT, settle, step
+from tests.e2e.helpers import to_candidates
 
 pytestmark = pytest.mark.e2e
 

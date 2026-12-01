@@ -9,7 +9,7 @@ from playwright.sync_api import Page, expect
 
 from core import notice_hunter as nh
 from core.store import cache
-from tests.e2e.test_phase1 import WAIT, pick_region, server_db, start_guest
+from tests.e2e.helpers import WAIT, pick_region, server_db, start_guest
 
 pytestmark = pytest.mark.e2e
 
