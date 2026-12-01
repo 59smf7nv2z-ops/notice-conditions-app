@@ -28,6 +28,8 @@ def _isolate_app_data(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_CACHE_DIR", str(tmp_path / "appdata" / "cache"))
     monkeypatch.setenv("APP_ID", "")  # 실제 .env의 관리자 계정이 테스트 DB에 만들어지지 않게(빈 값은 .env가 덮지 않는다)
     monkeypatch.setenv("APP_PASSWORD", "")
+    monkeypatch.setenv("NAVER_MAP_KEY_ID", "")  # 실제 .env의 네이버 지도 키로 테스트가 외부를 부르지 않게
+    monkeypatch.setenv("NAVER_MAP_KEY_SECRET", "")
     empty = tmp_path / "notices"
     empty.mkdir()
     monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)

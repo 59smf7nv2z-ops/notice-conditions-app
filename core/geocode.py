@@ -1,4 +1,9 @@
-"""브이월드 지오코더 API 2.0 — 판정 결과 건물 좌표.
+"""판정 결과 건물 좌표: 네이버 Geocoding(1순위, BCODE 필터) → 브이월드 지오코더 API 2.0(네이버 키가 없거나 못 찾을 때).
+
+네이버(NCP Maps Geocoding)
+- GET https://maps.apigw.ntruss.com/map-geocode/v2/geocode, 헤더 x-ncp-apigw-api-key-id / x-ncp-apigw-api-key / Accept: application/json
+- query=지번주소, filter=BCODE@법정동코드10자리(같은 지번이 다른 동에 찍히지 않게). 응답 addresses[0].x(경도)·.y(위도)
+- 결과는 저장하지 않는다(약관): 호출 측 세션 dict만. 키는 .env의 NAVER_MAP_KEY_ID / NAVER_MAP_KEY_SECRET
 
 - 대상: CANDIDATE, NEEDS_CHECK (옵션으로 ORDINANCE_ONLY). NOT_ELIGIBLE은 지오코딩하지 않는다.
 - 1순위 지번주소(platPlc, type=parcel), 실패 시 도로명주소(newPlatPlc, type=road).
@@ -15,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -26,8 +32,10 @@ from dotenv import load_dotenv
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from core.building_api import make_pnu
+from core.store import usage
 
 GEOCODER_URL = "https://api.vworld.kr/req/address"
+NAVER_GEOCODE_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode"
 DEFAULT_CONCURRENCY = 5
 TIMEOUT = 15
 MAX_ATTEMPTS = 4
@@ -60,6 +68,58 @@ def geocoder_key() -> str:
     if not key:
         raise GeocodeAuthError("NO_KEY", ".env에 VWORLD_GEOCODER_KEY가 없습니다.")
     return key
+
+
+def naver_keys() -> tuple[str, str] | None:
+    """(키 ID, 시크릿). 둘 다 있어야 네이버를 쓴다."""
+    load_dotenv()
+    kid, secret = (os.environ.get("NAVER_MAP_KEY_ID") or "").strip(), (os.environ.get("NAVER_MAP_KEY_SECRET") or "").strip()
+    return (kid, secret) if kid and secret else None
+
+
+def _vworld_key() -> str | None:
+    try:
+        return geocoder_key()
+    except GeocodeAuthError:
+        return None
+
+
+def provider() -> str:
+    """1순위 공급자: 'naver' | 'vworld' | 'none'."""
+    return "naver" if naver_keys() else "vworld" if _vworld_key() else "none"
+
+
+def bcode_of(row: dict | pd.Series) -> str:
+    """법정동코드 10자리(시군구 5 + 법정동 5). 형식이 틀리면 ''(필터 없이 네이버를 부르지 않는다)."""
+    sgg, bjd = _clean(row.get("sigunguCd")), _clean(row.get("bjdongCd"))
+    return sgg + bjd if len(sgg) == 5 and len(bjd) == 5 and (sgg + bjd).isdigit() else ""
+
+
+def geocode_naver(session: requests.Session, address: str, bcode10: str, keys: tuple[str, str]) -> tuple[float, float] | None:
+    """네이버 Geocoding 한 건 → (위도, 경도). 못 찾으면 None. 인증 오류면 GeocodeAuthError(메시지에 키 없음)."""
+    headers = {"x-ncp-apigw-api-key-id": keys[0], "x-ncp-apigw-api-key": keys[1], "Accept": "application/json"}
+    params = {"query": address, "filter": f"BCODE@{bcode10}"}
+    for attempt in Retrying(
+        retry=retry_if_exception_type((_Retryable, requests.Timeout, requests.ConnectionError)),
+        stop=stop_after_attempt(MAX_ATTEMPTS),
+        wait=RETRY_WAIT,
+        reraise=True,
+    ):
+        with attempt:
+            usage.record("geocode_api")
+            r = session.get(NAVER_GEOCODE_URL, params=params, headers=headers, timeout=TIMEOUT)
+            if r.status_code in (401, 403):
+                raise GeocodeAuthError("NAVER_AUTH", "네이버 지오코딩 인증 실패: NAVER_MAP_KEY_ID·SECRET과 NCP Maps(Geocoding) 이용 신청을 확인하세요.")
+            if r.status_code == 429 or r.status_code >= 500:
+                raise _Retryable(str(r.status_code), f"네이버 지오코딩 일시 오류(HTTP {r.status_code})")
+            if r.status_code >= 400:
+                raise GeocodeError(str(r.status_code), f"네이버 지오코딩 요청 오류(HTTP {r.status_code})")
+            try:
+                found = r.json().get("addresses") or []
+                return (float(found[0]["y"]), float(found[0]["x"])) if found else None
+            except (ValueError, KeyError, TypeError) as e:
+                raise _Retryable("PARSE", "네이버 지오코딩 응답을 읽지 못했습니다") from e
+    raise AssertionError("unreachable")
 
 
 def parse_geocode(status_code: int, payload: dict) -> tuple[float, float] | None:
@@ -103,6 +163,7 @@ def geocode_address(session: requests.Session, address: str, type_: str, key: st
         reraise=True,
     ):
         with attempt:
+            usage.record("geocode_api")
             r = session.get(GEOCODER_URL, params=params, timeout=TIMEOUT)
             try:
                 payload = r.json()
@@ -131,6 +192,7 @@ class GeocodeResult:
     not_found: list[str] = field(default_factory=list)  # 필지 키
     errors: dict[str, str] = field(default_factory=dict)
     stopped: str | None = None  # 키 오류 등으로 멈춘 경우 사유
+    calls_by: dict[str, int] = field(default_factory=dict)  # 공급자별 호출 수
 
 
 def targets(df: pd.DataFrame, statuses: tuple[str, ...] = DEFAULT_STATUSES) -> pd.DataFrame:
@@ -156,29 +218,46 @@ def geocode_buildings(
     progress: ProgressFn | None = None,
     session: requests.Session | None = None,
     key: str | None = None,
+    provider_name: str | None = None,
 ) -> GeocodeResult:
-    """판정 결과의 대상 건물 좌표를 cache[필지키] = {"lat","lng","type"} | None 로 채운다."""
+    """판정 결과의 대상 건물 좌표를 cache[필지키] = {"lat","lng","type","provider"} | None 로 채운다.
+
+    네이버 키가 있으면 필지마다 네이버(BCODE 필터) → 못 찾으면 브이월드(키가 있을 때). key를 넘기면 브이월드만(기존 호출).
+    """
     todo = pending_parcels(df, cache, statuses)
     result = GeocodeResult()
     if not todo:
         return result
-    key = key or geocoder_key()
+    prov = provider_name or ("vworld" if key else provider())
+    nkeys = naver_keys() if prov == "naver" else None
+    vkey = key or _vworld_key()
+    if prov == "none" or (prov == "vworld" and not vkey):
+        raise GeocodeAuthError("NO_KEY", "지오코딩 키가 없습니다. .env에 NAVER_MAP_KEY_ID·SECRET 또는 VWORLD_GEOCODER_KEY를 넣으세요.")
     session = session or requests.Session()
 
-    def work(row: dict) -> tuple[dict | None, int]:
-        calls = 0
-        for addr, type_ in ((_clean(row.get("platPlc")), "parcel"), (_clean(row.get("newPlatPlc")), "road")):
-            if not addr:
-                continue
-            calls += 1
-            point = geocode_address(session, addr, type_, key)
+    def work(row: dict) -> tuple[dict | None, dict[str, int]]:
+        calls: dict[str, int] = {}
+        addr, bcode = _clean(row.get("platPlc")), bcode_of(row)
+        if nkeys and addr and bcode:
+            calls["naver"] = 1
+            point = geocode_naver(session, addr, bcode, nkeys)
             if point:
-                return {"lat": point[0], "lng": point[1], "type": type_}, calls
+                return {"lat": point[0], "lng": point[1], "type": "parcel", "provider": "naver"}, calls
+        if not vkey:
+            return None, calls
+        for a, type_ in ((addr, "parcel"), (_clean(row.get("newPlatPlc")), "road")):
+            if not a:
+                continue
+            calls["vworld"] = calls.get("vworld", 0) + 1
+            point = geocode_address(session, a, type_, vkey)
+            if point:
+                return {"lat": point[0], "lng": point[1], "type": type_, "provider": "vworld"}, calls
         return None, calls
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
-        futures = {ex.submit(work, row): k for k, row in todo.items()}
+        # 일꾼 스레드에도 지금 사용자(사용량 주체)를 넘긴다
+        futures = {ex.submit(contextvars.copy_context().run, work, row): k for k, row in todo.items()}
         for f in as_completed(futures):
             k = futures[f]
             done += 1
@@ -192,7 +271,9 @@ def geocode_buildings(
             except Exception as e:  # noqa: BLE001 - 필지 하나 실패는 기록하고 계속
                 result.errors[k] = str(e)
                 continue
-            result.calls += calls
+            for name, n in calls.items():
+                result.calls_by[name] = result.calls_by.get(name, 0) + n
+            result.calls += sum(calls.values())
             cache[k] = value
             if value:
                 result.found += 1

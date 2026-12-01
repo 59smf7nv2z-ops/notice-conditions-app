@@ -18,8 +18,8 @@ from contextvars import ContextVar
 
 from core.store import db
 
-KINDS = ("building_api", "search_api", "llm_call", "llm_tokens")
-CALL_KINDS = ("building_api", "search_api", "llm_call")
+KINDS = ("building_api", "search_api", "geocode_api", "llm_call", "llm_tokens")
+CALL_KINDS = ("building_api", "search_api", "geocode_api", "llm_call")
 log = logging.getLogger(__name__)
 _subject: ContextVar[str | None] = ContextVar("usage_subject", default=None)
 
