@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+.git/
+__pycache__/
+.pytest_cache/
+.claude/
+graphify-out/
+docs/
+tests/
+data/app.db*
+data/cache/
+data/files/
+data/logs/
+data/building_cache.db

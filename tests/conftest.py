@@ -17,3 +17,16 @@ def _isolate_llm_usage_log(tmp_path, monkeypatch):
     """테스트가 실제 data/logs/llm_usage.csv에 쓰지 않도록 기본 경로를 임시 폴더로 돌린다."""
     monkeypatch.setenv("LLM_USAGE_LOG", str(tmp_path / "llm_usage_default.csv"))
     monkeypatch.setenv("BUILDING_CACHE_DB", str(tmp_path / "building_cache.db"))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_app_data(tmp_path, monkeypatch):
+    """앱 DB·캐시·저장 공고를 임시 폴더로. 로컬에서 쌓인 data/app.db·data/notices가 테스트 결과를 바꾸지 않게."""
+    from core import notices
+
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path / "appdata"))
+    monkeypatch.setenv("APP_DB_PATH", str(tmp_path / "appdata" / "app.db"))
+    monkeypatch.setenv("APP_CACHE_DIR", str(tmp_path / "appdata" / "cache"))
+    empty = tmp_path / "notices"
+    empty.mkdir()
+    monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)

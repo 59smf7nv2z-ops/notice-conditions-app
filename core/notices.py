@@ -16,10 +16,10 @@ from core.conditions import NoticeConditions
 NOTICE_DIR = Path(__file__).resolve().parents[1] / "data" / "notices"
 
 
-def load_notices(directory: Path = NOTICE_DIR, skipped: list[str] | None = None) -> list[NoticeConditions]:
+def load_notices(directory: Path | None = None, skipped: list[str] | None = None) -> list[NoticeConditions]:
     """읽지 못한 파일은 건너뛰고 skipped에 '파일 이름: 사유'를 남긴다(파일 하나 때문에 화면 전체가 멈추지 않게)."""
     out = []
-    for p in sorted(directory.glob("*.json")):
+    for p in sorted((directory or NOTICE_DIR).glob("*.json")):
         try:
             out.append(NoticeConditions.model_validate_json(p.read_text(encoding="utf-8")))
         except (ValueError, OSError) as e:
@@ -28,11 +28,12 @@ def load_notices(directory: Path = NOTICE_DIR, skipped: list[str] | None = None)
     return out
 
 
-def save_notice(n: NoticeConditions, directory: Path = NOTICE_DIR, overwrite: bool = False) -> Path:
+def save_notice(n: NoticeConditions, directory: Path | None = None, overwrite: bool = False) -> Path:
     """검수된 공고 조건을 data/notices/{notice_id}.json으로 저장(공개 문서 정보라 저장 허용)."""
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in n.notice_id).strip("_")  # 한글도 isalnum
     if not safe:
         raise ValueError("notice_id가 비어 있습니다.")
+    directory = directory or NOTICE_DIR  # 호출 때 읽는다(테스트가 바꿀 수 있게)
     path = directory / f"{safe}.json"
     if path.exists() and not overwrite:
         raise FileExistsError(f"같은 이름의 공고가 이미 있습니다: {path.name}")
