@@ -21,11 +21,11 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import account, candidates_view, guest, home, motion, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import account, candidates_view, guest, home, motion, report_view, sidebar, state, tab_letters, tab_region  # noqa: E402
 from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
 
-SCREENS = ("region", "letters")  # ② 후보 목록·지도(한 화면), ③ 안내문
+SCREENS = ("region", "letters", "report")  # ② 후보 목록·지도(한 화면), ③ 안내문, 상급자 보고서(단계 밖 보기)
 
 st.set_page_config(page_title="노후건축물 안전점검 대상 선별", layout="wide")
 state.load_secrets_into_env()
@@ -79,11 +79,16 @@ def work() -> None:
         3: lambda: ss.update(screen="letters"),
     })
     section = ss["screen"]
+    if section != "report":
+        st.button("상급자 보고서", icon=":material/summarize:", key="open-report",
+                  on_click=lambda: ss.update(report_from=section, screen="report"))
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
         if section == "region":
             candidates_view.render(ctx)
-        else:
+        elif section == "letters":
             tab_letters.render(ctx, tab_region.current_view(ctx)[0])
+        else:
+            report_view.render(ctx)
 
 
 # 처음 화면(지역 선택 | 공고문 올리기) → '후보 건물 찾기'로 작업 화면

@@ -392,54 +392,20 @@ def _saved_templates(method: str, cur: dict) -> None:
         st.rerun()
 
 
-def _report(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int,
-            chosen: pd.DataFrame, by: dict, ready: dict[str, str], ok: bool) -> None:
-    """5. 상급자에게 올릴 Word 보고서."""
-    st.markdown("##### 5. 상급자 보고서")
-    skipped = [targets.METHOD_LABEL[m] for m, g in by.items() if not g.empty and m not in ready]
-    if skipped:
-        st.caption(f"{'·'.join(skipped)} 문구의 문제를 고치면 보고서를 만들 수 있습니다.")
-        return
-    title = _kept(st.text_input, "보고서 제목", "report-title", report.ReportInput.title)
-    author = _kept(st.text_input, "작성 부서·작성자(선택)", "report-author", "")
-    opinion = _kept(st.text_area, "담당자 의견(선택)", "report-opinion", "",
-                    placeholder="예: 확인필요 건은 현장 확인 후 2차 발송 예정")
-    include_list = _kept(st.checkbox, f"발송 대상 목록 붙이기(최대 {report.LIST_LIMIT}건)", "report-list", True)
+def _keep_report_basis(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int,
+                       chosen: pd.DataFrame, by: dict, ready: dict[str, str]) -> None:
+    """상급자 보고서 보기(app/report_view.py)가 쓸 자료: 지금 고른 대상과 문구."""
     failed = st.session_state["failed"].get(ctx.sigungu_cd, {})
     codes = sorted(set(targets.column(res.df, "bjdongCd")) - {""})
     names = [ctx.bjdong_names.get(c, c) for c in codes]
     dongs = "" if not names else names[0] if len(names) == 1 else f"{names[0]} 외 {len(names) - 1}개 동"
-    data = report.ReportInput(
-        region=f"{ctx.region_label} {dongs}".strip(),
-        eval_date=ctx.eval_date,
-        all_df=res.df,
-        filtered=filtered,
-        chosen=chosen,
-        by_method=by,
-        filters=report.describe_filters(filters, ctx.bjdong_names, basis=ctx.basis),
-        templates=ready,
-        notice=ctx.notice,
-        ordinance=ctx.ordinance,
-        notice_edited=ctx.notice_edited,
-        test_mode=ctx.test_mode,
-        dong_names=ctx.bjdong_names,
-        failed_dongs=[ctx.bjdong_names.get(c, c) for c in failed],
-        title=title.strip() or report.ReportInput.title,
-        author=author,
-        opinion=opinion,
-        include_list=include_list,
-    )
-    st.download_button(
-        "보고서 내려받기 (Word)",
-        lambda: report.build(data),
-        file_name=f"{ctx.sigungu_name}_{ctx.eval_date.strftime('%Y%m%d')}_안내대상_보고.docx",
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        on_click="ignore",
-        disabled=not ok,
-        key="download-report",
-    )
-    if not ok:
-        st.caption("위의 '대상과 문구를 확인했습니다'를 체크하면 내려받을 수 있습니다.")
+    st.session_state["report_basis"] = (ctx.sigungu_cd, report.ReportInput(
+        region=f"{ctx.region_label} {dongs}".strip(), eval_date=ctx.eval_date, all_df=res.df, filtered=filtered,
+        chosen=chosen, by_method=by, filters=report.describe_filters(filters, ctx.bjdong_names, basis=ctx.basis),
+        templates=ready, notice=ctx.notice, ordinance=ctx.ordinance, notice_edited=ctx.notice_edited,
+        test_mode=ctx.test_mode, dong_names=ctx.bjdong_names, failed_dongs=[ctx.bjdong_names.get(c, c) for c in failed],
+    ))
+    st.caption("상급자 보고서는 위 '상급자 보고서' 버튼에서 만듭니다(지금 고른 대상과 문구 기준).")
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
@@ -544,4 +510,4 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             disabled=not ok,
             key=f"download-{method}",
         )
-    _report(ctx, res, filters, len(rows), chosen.drop(columns=["_include", "_method"]), by, ready, ok)
+    _keep_report_basis(ctx, res, filters, len(rows), chosen.drop(columns=["_include", "_method"]), by, ready)

@@ -12,8 +12,8 @@ import html
 
 import streamlit as st
 
-ORDER = {"home": 0, "work": 1, "region": 1, "map": 2, "letters": 3}  # 앞뒤 방향을 정하는 순서
-STEP_OF = {"home": 1, "region": 2, "map": 2, "letters": 3}
+ORDER = {"home": 0, "work": 1, "region": 1, "map": 2, "letters": 3, "report": 4}  # 앞뒤 방향을 정하는 순서
+STEP_OF = {"home": 1, "region": 2, "map": 2, "letters": 3, "report": 0}  # 보고서는 단계 밖(강조 없음)
 STEPS = ("지역·공고 조건", "후보 목록·지도", "안내문")
 _KEY = "_motion"  # {scope: {"view", "dir", "n"}}
 
@@ -130,7 +130,8 @@ def step_bar(view_name: str, nav: dict | None = None) -> None:
     cur = STEP_OF.get(view_name, 1)
     d, n = _track("steps", cur, rank=int)
     nav = nav or {}
-    st.markdown(f'<p class="sr-only">지금 단계: {cur} {STEPS[cur - 1]}</p>', unsafe_allow_html=True)
+    now = f"{cur} {STEPS[cur - 1]}" if cur else "상급자 보고서(단계 밖)"
+    st.markdown(f'<p class="sr-only">지금 단계: {now}</p>', unsafe_allow_html=True)
     with st.container(horizontal=True, key=f"stepnav-{d}-{n}"):
         for i, label in enumerate(STEPS, 1):
             here = i == cur
