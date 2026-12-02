@@ -8,6 +8,7 @@ pydantic>=2.7          # NoticeConditions / OrdinanceConditions 스키마
 requests>=2.32         # HTTP 호출
 tenacity>=8.2          # 초당 허용량 초과·timeout 지수 백오프
 python-dotenv>=1.0     # .env에서만 키를 읽는다
+psycopg[binary]>=3.2   # 계정을 외부 PostgreSQL(Neon)에 저장할 때
 
 # 화면
 streamlit>=1.38        # 4탭 앱
