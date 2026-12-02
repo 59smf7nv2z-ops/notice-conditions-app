@@ -108,7 +108,13 @@ def wheels(monkeypatch):
 
 
 def new_app() -> AppTest:
-    """로그인한 상태의 앱."""
+    """로그인한 상태의 앱(가입 계정이 실제로 있어야 로그인이 유지된다)."""
+    from core import accounts
+
+    try:
+        accounts.create("test", "password-123", "11110")
+    except accounts.AccountError:
+        pass  # 같은 시험 안에서 다시 부른 경우
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["officer_session"] = {"officer_id": "test", "jurisdiction_name": "서울특별시 종로구", "lawd_cd": "11110"}
     return at
@@ -184,7 +190,7 @@ def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     assert at.session_state["region"]["dongs"] == two
     at.button(key="home-start").click().run()
     assert not at.exception and at.session_state["stage"] == "work"
-    assert at.session_state["sb-gu"] == "장안구" and len(at.multiselect(key="sb-dongs-41111").value) == 2
+    assert at.session_state["region"]["sgg"] == "41111" and len(at.multiselect(key="work-dongs-41111").value) == 2
 
 
 def test_home_wheel_change_resets_lower_levels(fakes, wheels):
@@ -352,7 +358,7 @@ def _merged_result(url: str, sgg: str = "11110"):
 
 
 def test_home_auto_hunt_extracts_and_applies(fakes, notice_dir, wheels, monkeypatch):
-    """구를 고르면 공고를 찾아 바로 추출: 위에 인터넷 주소, 읍·면·동 전체 적용, 작업 화면 사이드바 공고에 초안."""
+    """구를 고르면 공고를 찾아 바로 추출: 위에 인터넷 주소, 읍·면·동 전체 적용, 작업 화면 공고에 초안."""
     from core import notice_hunter as nh
 
     url = "https://www.jongno.go.kr/notice/1"
@@ -438,7 +444,7 @@ def test_heading_shows_gu_and_dong(fakes):
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "›" in head and "모든 동" in head and 'class="crumb-dong"' in head
     n = at.session_state["_motion"]["crumb"]["n"]
-    at.checkbox(key="sb-all-11110").uncheck().run()
+    at.checkbox(key="work-all-11110").uncheck().run()
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "청운동" in head and at.session_state["_motion"]["crumb"]["n"] == n + 1  # 전체를 풀면 고른 동으로
 
@@ -448,3 +454,20 @@ def test_home_step_bar_locks_later_steps():
     at.run()
     assert at.button(key="step-1-cur").proto.type == "primary"
     assert at.button(key="step-2").disabled and at.button(key="step-3").disabled  # 검수 전에는 못 간다
+
+
+def test_query_conditions_live_in_region_screen_and_persist(fakes):
+    """좌측 사이드바 없이: 조건 칸은 지역 일괄 대조에만 있고, 고른 값은 다른 화면에 다녀와도 남아 판정에 쓰인다."""
+    at = run_query(open_work())
+    assert not at.sidebar.children
+    at.checkbox(key="opt-annex").check().run()
+    at.segmented_control[0].set_value("map").run()
+    assert not at.exception and not any(c.key == "opt-annex" for c in at.checkbox)
+    at.button(key="step-3").click().run()
+    assert not at.exception and not any(m.key == "work-dongs-11110" for m in at.multiselect)
+    at.button(key="step-1").click().run()  # 처음 화면에 다녀오기
+    at.session_state["stage"], at.session_state["screen"] = "work", "region"
+    at.run()
+    assert at.multiselect(key="work-dongs-11110").value == ["10100"]  # 고른 동이 지워지지 않는다
+    assert at.checkbox(key="opt-annex").value is True
+    assert metric(at, "총 건물 수") == "4" and fakes == ["10100"]

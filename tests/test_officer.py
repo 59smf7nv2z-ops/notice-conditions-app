@@ -1,3 +1,8 @@
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
 from app.officer import _full_name, parse
 from core import regions
 
@@ -29,40 +34,103 @@ def test_selectbox_mapping_uses_official_sigungu_codes():
     assert _full_name("서울특별시", "종로구") == "서울특별시 종로구"
 
 
-def test_login_needs_configured_credentials(monkeypatch):
-    from app import officer
-
-    monkeypatch.setattr(officer, "load_dotenv", lambda *a, **k: None)
-    monkeypatch.delenv("APP_ID", raising=False)
-    monkeypatch.delenv("APP_PASSWORD", raising=False)
-    assert officer.credentials() is None and not officer.check("", "")
-    monkeypatch.setenv("APP_ID", "tester")
-    assert officer.credentials() is None
-    monkeypatch.setenv("APP_PASSWORD", "test-only-pw")
-    assert officer.check("tester", "test-only-pw")
-    assert not officer.check("tester", "wrong") and not officer.check("other", "test-only-pw")
+APP = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
 
 
-def test_nothing_runs_before_login(monkeypatch):
-    from pathlib import Path
+@pytest.mark.parametrize("stage", ["home", "work"])
+def test_nothing_runs_before_login(stage):
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["stage"] = stage
+    at.run()
+    assert [b.key for b in at.button] == ["login-login", "signup-submit"]  # 로그인 전에는 로그인·가입뿐
+    at.text_input(key="login-id").input("nobody")
+    at.text_input(key="login-pw").input("wrong-password")
+    at.button(key="login-login").click().run()
+    assert "officer_session" not in at.session_state and at.error
 
-    from streamlit.testing.v1 import AppTest
+    _signup(at, officer_id="member1")
+    at = _login("member1")
+    assert not at.exception and at.session_state["officer_session"]["lawd_cd"] == "11110"
+    assert "login-pw" not in at.session_state
+    assert any("환영합니다" in m.value and "member1" in m.value and "관할" in m.value for m in at.markdown)
+    # 로그아웃은 해당 화면의 버튼으로
+    key = [b.key for b in at.button if str(b.key).endswith("-logout")][0]
+    at.button(key=key).click().run()
+    assert not at.exception and [b.key for b in at.button] == ["login-login", "signup-submit"]
 
-    monkeypatch.setenv("APP_ID", "tester")
-    monkeypatch.setenv("APP_PASSWORD", "test-only-pw")
-    app = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
-    for stage in ("home", "work"):
-        at = AppTest.from_file(app, default_timeout=60)
-        at.session_state["stage"] = stage
-        at.run()
-        assert [b.key for b in at.button] == ["login-login"]
-        at.text_input(key="login-id").input("tester")
-        at.text_input(key="login-pw").input("wrong")
-        at.button(key="login-login").click().run()
-        assert "officer_session" not in at.session_state and at.error
-        at.text_input(key="login-pw").input("test-only-pw")
-        at.button(key="login-login").click().run()
-        assert not at.exception and "officer_session" in at.session_state
-        key = "home-officer-logout" if stage == "home" else "sb-officer-logout"
-        at.button(key=key).click().run()
-        assert not at.exception and [b.key for b in at.button] == ["login-login"]
+
+def _app():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    return at
+
+
+def _signup(at, officer_id="newbie", pw="password-123", again=None):
+    at.text_input(key="signup-id").input(officer_id)
+    at.text_input(key="signup-pw").input(pw)
+    at.text_input(key="signup-pw2").input(pw if again is None else again)
+    at.button(key="signup-submit").click().run()
+    assert not at.exception
+
+
+def _login(officer_id="newbie", pw="password-123"):
+    at = _app()
+    at.text_input(key="login-id").input(officer_id)
+    at.text_input(key="login-pw").input(pw)
+    at.button(key="login-login").click().run()
+    assert not at.exception
+    return at
+
+
+def test_signup_then_login_without_approval():
+    at = _app()
+    for bad in ({"again": "different-123"}, {"pw": "short"}, {"officer_id": "a b"}):
+        _signup(at, **bad)
+        assert at.error and not at.success, bad
+    at.selectbox(key="signup-sgg-서울특별시").select("강남구")
+    _signup(at, officer_id="NewBie")
+    assert at.success and "officer_session" not in at.session_state
+    _signup(at, officer_id="newbie")  # 같은 ID(대소문자 무시)는 다시 못 만든다
+    assert any("이미 있는" in e.value for e in at.error)
+
+    member = _login()
+    assert member.session_state["officer_session"] == {"officer_id": "newbie", "jurisdiction_name": "서울특별시 강남구", "lawd_cd": "11680"}
+
+    from core import accounts
+
+    accounts.delete("newbie")
+    member.run()  # 삭제된 계정은 다음 동작에서 바로 로그인 화면으로
+    assert not member.exception and "officer_session" not in member.session_state
+    assert "officer_session" not in _login().session_state
+
+
+def test_old_accounts_without_approval_column_stay_usable(tmp_path, monkeypatch):
+    import sqlite3
+
+    from core import accounts
+
+    db = tmp_path / "old.db"
+    monkeypatch.setenv("APP_USERS_DB", str(db))
+    with sqlite3.connect(db) as conn:
+        conn.execute("create table officer (officer_id text primary key, salt blob not null, password_hash blob not null,"
+                     " lawd_cd text not null, created_at text not null)")
+        conn.execute("insert into officer values ('olduser', ?, ?, '11110', '2026-12-01')",
+                     (b"s" * 16, accounts._hash("password-123", b"s" * 16)))
+    conn.close()
+    assert accounts.authenticate("olduser", "password-123")["approved"] is True
+    accounts.create("newuser", "password-123", "11110")
+    assert accounts.authenticate("newuser", "password-123")["approved"] is True
+
+
+def test_password_is_not_stored_in_plain_text(tmp_path, monkeypatch):
+    from core import accounts
+
+    db = tmp_path / "u.db"
+    monkeypatch.setenv("APP_USERS_DB", str(db))
+    assert accounts.authenticate("nobody", "x") is None and not db.exists()
+    accounts.create("officer1", "plain-secret-99", "11110")
+    assert b"plain-secret-99" not in db.read_bytes()
+    assert accounts.authenticate(" Officer1 ", "plain-secret-99")["lawd_cd"] == "11110"
+    assert accounts.authenticate("officer1", "plain-secret-98") is None
+    with pytest.raises(accounts.AccountError):
+        accounts.create("OFFICER1", "another-pw-00", "11110")
