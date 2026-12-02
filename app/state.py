@@ -79,7 +79,7 @@ class Ctx:
 
     @property
     def dong_label(self) -> str:
-        """사이드바에서 고른 읍·면·동. 전체면 '모든 동'(읍·면이 있으면 '모든 읍·면·동'), 셋 이상이면 'OO동 외 N곳'."""
+        """고른 읍·면·동. 전체면 '모든 동'(읍·면이 있으면 '모든 읍·면·동'), 셋 이상이면 'OO동 외 N곳'."""
         if self.all_selected:
             rural = any(n.endswith(("읍", "면")) for n in self.bjdong_names.values())
             return "모든 읍·면·동" if rural else "모든 동"

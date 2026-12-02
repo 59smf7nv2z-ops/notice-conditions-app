@@ -1,7 +1,7 @@
 """소규모 노후건축물 안전점검 지원 대상 선별 — Streamlit 앱.
 
 처음 화면(app/home.py): 지역 선택(도·시·구·동, 이름 검색) | 공고문 올리기 → '공고·조례 검색' 버튼 → '후보 건물 찾기'.
-작업 화면: 사이드바(지역·공고·옵션) + 지역 일괄 대조 | 지도 | 안내문(단계 번호는 단계 표시줄에만). 공고 분석·조건 검수는 처음 화면에서.
+작업 화면: 지역 일괄 대조(위에 조회 조건) | 지도 | 안내문(단계 번호는 단계 표시줄에만). 공고 분석·조건 검수는 처음 화면에서.
 
 실행(저장소 루트):  streamlit run app/main.py
 
@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import home, map_view, motion, officer, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import home, map_view, motion, officer, region_picker, sidebar, state, tab_letters, tab_region  # noqa: E402
 
 SECTIONS = {"region": "지역 일괄 대조", "map": "지도"}  # ② 안의 두 화면. ③ 안내문은 위 단계 표시줄에서 간다
 SCREENS = (*SECTIONS, "letters")
@@ -40,14 +40,14 @@ if officer.get() is None:
 
 
 def work() -> None:
-    ctx = sidebar.render()
-    if ctx is None:
-        st.info("왼쪽에서 지역(구·군)을 고르세요. 처음 화면에서 고를 수도 있습니다.")
+    if not region_picker.current().ready:
+        st.info("처음 화면에서 지역(구·군)을 고르세요.")
         if st.button("← 처음 화면으로"):
             st.session_state["stage"] = "home"
             st.rerun()
         return
-    motion.region_heading(ctx.region_label, ctx.dong_label)
+    heading, account = st.columns([4, 1], vertical_alignment="center")
+    officer.render(account, key_prefix="work-officer")
     ss = st.session_state
     if ss.get("screen") not in SCREENS:
         ss["screen"] = "region"
@@ -64,6 +64,9 @@ def work() -> None:
         )
         ss["sub"] = section
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
+        ctx = sidebar.render(show=section == "region")  # 조건 칸은 지역 일괄 대조에만 그린다
+        with heading:  # 읍·면·동을 고른 뒤의 값으로 위 제목을 채운다
+            motion.region_heading(ctx.region_label, ctx.dong_label)
         if section == "region":
             tab_region.render(ctx)
         elif section == "letters":

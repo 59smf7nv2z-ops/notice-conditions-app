@@ -159,7 +159,7 @@ def editor(draft: dict) -> None:
             st.info(n.evidence[k])
         else:
             st.caption("원문 인용이 없습니다.")
-        st.caption("값을 원문과 대조한 뒤 저장하세요. 저장하면 작업 화면 사이드바 '공고' 목록에 바로 나타납니다.")
+        st.caption("값을 원문과 대조한 뒤 저장하세요.")
 
     if saved:
         split = lambda s: [x.strip() for x in s.split(",") if x.strip()]  # noqa: E731
@@ -190,7 +190,7 @@ def editor(draft: dict) -> None:
             )
             final = NoticeConditions.model_validate(final.model_dump())
             if not final.sigungu_codes:
-                st.error("적용 시군구를 하나 이상 고르세요. 그래야 작업 화면 사이드바 '공고' 목록에 나타납니다.")
+                st.error("적용 시군구를 하나 이상 고르세요. 그래야 작업 화면 '공고' 목록에 나타납니다.")
                 return
             path = save_notice(final, overwrite=overwrite)
         except FileExistsError as e:

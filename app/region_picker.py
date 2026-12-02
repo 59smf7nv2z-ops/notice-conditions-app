@@ -1,6 +1,6 @@
 """지역 선택: 이름 검색 + 도 → 시·군 → 구·군 → 읍·면·동(여러 개).
 
-처음 화면과 사이드바가 같은 선택을 쓴다. 선택은 session_state['region'] 한 곳에만 두고(v: 바뀔 때마다 +1),
+처음 화면과 작업 화면이 같은 선택을 쓴다. 선택은 session_state['region'] 한 곳에만 두고(v: 바뀔 때마다 +1),
 화면마다 다른 위젯 키(prefix)는 자기가 본 v가 다르면 그 값으로 다시 채운다.
 공고 지역 적용·검색 결과 고르기는 select()로 바꾼다(위젯 키를 직접 건드리지 않는다).
 """
@@ -92,7 +92,7 @@ def _apply_hit(prefix: str, h: regions.RegionHit) -> None:
 
 
 def _ctx(box):
-    """st.sidebar·열은 with로 쓰고, st 모듈 자체는 그대로."""
+    """열·컨테이너는 with로 쓰고, st 모듈 자체는 그대로."""
     return nullcontext() if box is st else box
 
 
@@ -102,16 +102,14 @@ def _valid(key: str, options: list, fallback=None) -> None:
 
 
 def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
-    """box: st 또는 st.sidebar 같은 컨테이너. 도 → 시·군 → 구·군을 휠로 고르고, 앞 단계를 고르면 다음 휠이 미끄러져 나온다.
+    """box: st 또는 열 같은 컨테이너. 도 → 시·군 → 구·군을 휠로 고르고, 앞 단계를 고르면 다음 휠이 미끄러져 나온다.
 
-    row=True면 휠을 나란히(처음 화면), 아니면 위아래로(사이드바). 휴대폰에서는 운영체제 기본 선택 창.
+    row=True면 휠을 나란히(처음 화면), 아니면 위아래로. 휴대폰에서는 운영체제 기본 선택 창.
     """
-    s = state()
     ss = st.session_state
     if ss.pop(f"{prefix}-clear-q", False):  # 검색 결과를 골랐으면 검색어를 비운다(입력칸을 그리기 전에만 바꿀 수 있다)
         ss[f"{prefix}-q"] = ""
-    if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss:
-        _push(prefix, s)
+    _sync(prefix)
     marked = set(ss.get("notice_region_codes") or [])
     rows = 5 if row else 3
 
@@ -179,20 +177,44 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
         gu = ss.get(f"{prefix}-gu")
     sgg = code_of.get(gu) if gu is not None else None
 
-    all_sel, dongs = False, []
-    if sgg:
-        names = dict(regions.list_bjdong(sgg))
-        all_sel = box.checkbox(f"읍·면·동 전체 ({len(names)}곳)", key=f"{prefix}-all-{sgg}")
-        if not all_sel:
-            dk = f"{prefix}-dongs-{sgg}"
-            if dk in ss:
-                ss[dk] = [d for d in ss[dk] if d in names]
-            dongs = box.multiselect(
-                "읍·면·동(여러 개)", list(names), key=dk, format_func=names.get,
-                placeholder="동을 고르세요(이름 입력해 찾기)",
-            )
+    all_sel, dongs = _dong_widgets(box, prefix, sgg) if sgg else (False, [])
+    return _commit(prefix, sgg, all_sel, dongs)
 
+
+def _dong_widgets(box, prefix: str, sgg: str) -> tuple[bool, list[str]]:
+    ss = st.session_state
+    names = dict(regions.list_bjdong(sgg))
+    all_sel = box.checkbox(f"읍·면·동 전체 ({len(names)}곳)", key=f"{prefix}-all-{sgg}")
+    if all_sel:
+        return True, []
+    dk = f"{prefix}-dongs-{sgg}"
+    if dk in ss:
+        ss[dk] = [d for d in ss[dk] if d in names]
+    return False, box.multiselect(
+        "읍·면·동(여러 개)", list(names), key=dk, format_func=names.get, placeholder="동을 고르세요(이름 입력해 찾기)"
+    )
+
+
+def _commit(prefix: str, sgg: str | None, all_sel: bool, dongs: list[str]) -> Region:
+    s = state()
     if (sgg, all_sel, list(dongs)) != (s["sgg"], s["all"], list(s["dongs"])):
         select(sgg, all_sel, dongs)
-        ss[f"{prefix}-v"] = state()["v"]
+        st.session_state[f"{prefix}-v"] = state()["v"]
     return _region(sgg, all_sel, dongs)
+
+
+def _sync(prefix: str) -> dict:
+    """위젯 값을 지금 선택에 맞춘다. 다른 화면에 다녀오면 Streamlit이 읍·면·동 위젯 값을 지우는데,
+    그대로 두면 빈 선택이 지역에 덮어써지므로 그때도 다시 채운다."""
+    s, ss = state(), st.session_state
+    dropped = bool(s["sgg"]) and f"{prefix}-all-{s['sgg']}" not in ss
+    if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss or dropped:
+        _push(prefix, s)
+    return s
+
+
+def render_dongs(box, prefix: str) -> Region:
+    """지역(구·군)은 이미 정해진 화면에서 읍·면·동만 고른다."""
+    s = _sync(prefix)
+    sgg = s["sgg"]
+    return _commit(prefix, sgg, *_dong_widgets(box, prefix, sgg))

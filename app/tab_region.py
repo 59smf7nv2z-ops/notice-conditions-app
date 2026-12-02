@@ -150,7 +150,7 @@ def _building_lookup(ctx: Ctx) -> None:
     session = officer.get()
     st.subheader("건물 단건 조회")
     if not session:
-        st.info("왼쪽 또는 처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
+        st.info("처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
         return
     lawd = session["lawd_cd"]
     st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
@@ -202,7 +202,7 @@ def render(ctx: Ctx) -> RegionResult | None:
     banners(ctx)
     _building_lookup(ctx)
     if not ctx.bjdong_cds:
-        st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
+        st.info("위에서 읍·면·동을 하나 이상 고르세요.")
         return None
 
     try:
