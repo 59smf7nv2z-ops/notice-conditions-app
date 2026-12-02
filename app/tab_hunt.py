@@ -1,6 +1,6 @@
 """공고 찾기: '검색'을 누르면 네이버 검색 → 올해 공고로 보이는 글 여러 건을 분류·추출해 한 조건으로 합친다.
 
-- search: '검색' 버튼을 눌렀을 때만 찾는다(검색 3회 + 글마다 LLM 1회, 최대 3건). 지역을 고르기만 해서는 호출하지 않는다.
+- search: 웹문서 2회 검색 후 해당 지역의 공식 신청 안내를 찾지 못하면 뉴스도 조회한다.
   합친 조건은 초안(미검수)으로 열고, 사이드바 '공고'에서 고른 상태로, 공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
 - panel: 후보 목록(인터넷 주소). 여러 글에 체크해 '추출·합성'을 다시 할 수 있다. 같은 글은 LLM을 다시 부르지 않는다.
 - 검수된 공고(접수 마감 전)가 있으면 검색하지 않는다. 첨부파일(HWP·PDF)은 링크만 보여 준다.
@@ -90,6 +90,8 @@ def summary(res: nh.HuntResult | None, eval_date: date, label: str) -> None:
     if res.stage == "reviewed":
         st.success(f"공고: {label}의 {res.message} 사이드바 '공고'에서 고르세요.")
         return
+    if res.followup_message:
+        st.info(res.followup_message)
     if a and a.merged is not None:
         links = " · ".join(f"[{s.title[:40]}]({s.url})" for s in a.merged.sources)
         st.success(f"공고 글 {len(a.merged.sources)}건에서 조건을 뽑아 합쳤습니다: {links}")
@@ -146,14 +148,19 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
                     st.markdown(f"- [{label_}]({url})")
 
     checked = {r.candidate.url for r in a.used} if a else set()
+    recommendation = nh.recommended_notice(res.candidates)
+    if recommendation and not checked:
+        checked.add(recommendation.url)
     table = pd.DataFrame([
-        {"선택": c.url in checked, "관련도": c.score, "연도": c.year or "", "구분": KIND[c.kind], "제목": c.title,
+        {"선택": c.url in checked, "추천 이유": "추천 · 공식 사이트의 신청·공고 안내" if c is recommendation else "",
+         "관련도": c.score, "연도": c.year or "", "구분": KIND[c.kind], "제목": c.title,
          "출처": c.source, "주소": c.url}
         for c in res.candidates
     ])
     edited = st.data_editor(
-        table, hide_index=True, use_container_width=True, key=f"{prefix}-cands-{sgg}-{len(checked)}-{hash(frozenset(checked))}",
-        disabled=["관련도", "연도", "구분", "제목", "출처", "주소"],
+        table, hide_index=True, use_container_width=True,
+        key=f"{prefix}-cands-{sgg}-{hash(tuple(table['주소']))}-{hash(frozenset(checked))}",
+        disabled=["추천 이유", "관련도", "연도", "구분", "제목", "출처", "주소"],
         column_config={
             "선택": st.column_config.CheckboxColumn(width="small", help="여러 개 고르면 각각 추출해 한 조건으로 합칩니다"),
             "주소": st.column_config.LinkColumn("인터넷 주소", display_text="열기"),
@@ -179,6 +186,8 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
                 st.error(str(e))
                 return
         res.auto = a2
+        if not stt.is_mock:
+            nh.search_after_closure(res, sgg, eval_date)
         if a2.merged is None:
             st.warning("고른 글에서 조건을 뽑지 못했습니다.")
             _status_lines(a2)

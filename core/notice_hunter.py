@@ -102,6 +102,7 @@ class HuntResult:
     message: str = ""
     calls: int = 0
     auto: "AutoExtract | None" = None
+    followup_message: str = ""
 
 
 # ---------------------------------------------------------------- 네이버 검색
@@ -339,7 +340,8 @@ def score_candidates(cands: list[Candidate], target: SearchTarget, today: date) 
     return sorted(out, key=lambda c: (c.score, c.date or str(c.year or "")), reverse=True)
 
 
-def search_candidates(region_name: str, today: date, session: requests.Session | None = None, display: int = 20) -> tuple[list[Candidate], int]:
+def search_candidates(region_name: str, today: date, session: requests.Session | None = None, display: int = 20,
+                      *, followup: bool = False) -> tuple[list[Candidate], int]:
     """region_name: 시군구코드(5자리) 또는 '대전광역시 중구' 같은 이름. 반환: (관련도순 후보, 호출 횟수)."""
     cfg = naver_config()
     session = session or requests.Session()
@@ -348,7 +350,20 @@ def search_candidates(region_name: str, today: date, session: requests.Session |
     seen: dict[str, Candidate] = {}
     calls = 0
     urls = {"news": cfg["news_url"], "web": cfg["web_url"]}
-    for kind, q, extra in queries_for(target, today):
+    queries = queries_for(target, today)
+    if followup:
+        queries = [("web", f"{today.year}년 {target.query_name} 노후 건축물 안전점검 추가 모집", {})]
+    for kind, q, extra in queries:
+        if kind == "news" and seen:
+            ranked = score_candidates(list(seen.values()), target, today)
+            local_notices = [
+                c for c in ranked
+                if _host_is_region(c.source, target) and not _shared(c.source)
+                and c.year in (None, today.year)
+                and re.search(r"신청|접수|모집|지원\s*사업\s*공고", c.title)
+            ]
+            if recommended_notice(local_notices):
+                return ranked, calls
         url = urls[kind]
         if not url:
             continue  # 웹문서 엔드포인트가 설정되지 않음
@@ -517,6 +532,18 @@ def auto_pick(cands: list[Candidate]) -> list[Candidate]:
     return [c for c in cands if c.score >= AUTO_MIN_SCORE and not is_file_link(c)]
 
 
+def recommended_notice(cands: list[Candidate]) -> Candidate | None:
+    """관련도순 지역 검색 결과에서 신청 안내로 보이는 공식 게시물 한 건을 고른다."""
+    for c in auto_pick(cands):
+        if c.source_type != "OFFICIAL_NOTICE" or not _official(c.source):
+            continue
+        if re.search(r"보도자료|수행기관|입찰|선정결과", c.title) or DONE_RE.search(c.title):
+            continue
+        if APPLY_RE.search(c.title):
+            return c
+    return None
+
+
 def process_source(
     cand: Candidate, provider: LLMProvider, sigungu_cd: str | None = None, session: requests.Session | None = None,
 ) -> SourceResult:
@@ -586,6 +613,31 @@ def extract_sources(
 # ---------------------------------------------------------------- 전체 순서
 
 
+def search_after_closure(res: HuntResult, region: str, today: date, session: requests.Session | None = None) -> None:
+    """실제로 읽은 신청 공고가 모두 마감이면 새 링크만 한 번 더 찾는다."""
+    if res.followup_message or not res.auto or not res.auto.used:
+        return
+    if any(r.extract.notice.period_status(today)[0] != "CLOSED" for r in res.auto.used):
+        return
+    try:
+        candidates, calls = search_candidates(region, today, session, followup=True)
+    except HunterError as exc:
+        res.followup_message = f"추가 모집 검색 실패: {exc}. 다시 검색해 주세요."
+        return
+    res.calls += calls
+    if not calls:
+        res.followup_message = "웹문서 검색 설정이 없어 추가 모집을 조회할 수 없습니다."
+        return
+    known = {c.url for c in res.candidates}
+    fresh = [c for c in candidates if c.url not in known]
+    res.candidates = sorted([*res.candidates, *fresh], key=lambda c: (c.score, c.date or str(c.year or "")), reverse=True)
+    res.message = f"검색 후보 {len(res.candidates)}건."
+    if fresh:
+        res.followup_message = f"확인된 공고가 모두 마감되어 추가 모집을 검색했습니다. 새 후보 {len(fresh)}건의 접수 기간을 확인해 주세요."
+    else:
+        res.followup_message = "확인된 공고가 모두 마감되어 추가 모집을 검색했지만 새 후보를 찾지 못했습니다."
+
+
 def hunt(
     sigungu_cd: str, region_name: str, today: date, has_ordinance: bool,
     session: requests.Session | None = None, auto_provider: LLMProvider | None = None, cache: dict | None = None,
@@ -608,6 +660,7 @@ def hunt(
         picks = auto_pick(cands)
         if picks:
             res.auto = extract_sources(picks, auto_provider, sigungu_cd, session, max_sources=AUTO_MAX_SOURCES, cache=cache)
+            search_after_closure(res, sigungu_cd or region_name, today, session)
         else:
             res.message += " 올해 공고로 보이는 글이 없어 자동 추출은 하지 않았습니다. 링크를 골라 추출하세요."
     return res
