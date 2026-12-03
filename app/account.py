@@ -125,7 +125,7 @@ def own_notices() -> list:
 
 
 def render_status(container) -> None:
-    """사이드바·처음 화면에 지금 사용자와 로그아웃."""
+    """작업 화면 위·처음 화면에 지금 사용자와 로그아웃."""
     row = current() or {}
     who = "게스트" if row.get("guest") else f"{row.get('login_id')} 님"
     container.caption(f"사용자: {who}")

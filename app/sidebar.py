@@ -1,7 +1,8 @@
-"""사이드바: 지역 선택, 공고 선택, 판정 기준일, 옵션, 조건 편집기."""
+"""조회 조건: 읍·면·동, 공고, 조건 편집기, 판정 설정. ② 후보 목록·지도 화면 위 패널에 둔다(좌측 사이드바는 쓰지 않는다. 다른 화면은 여기서 고른 값을 그대로 쓴다)."""
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import date
 
 import streamlit as st
@@ -22,11 +23,11 @@ def _bound_select(container, label: str, value: str, key: str) -> str:
     return wheel_picker.wheel_select(container, label, opts, index=opts.index(value), format_func=names.get, key=key)
 
 
-def _editor(n: NoticeConditions) -> None:
+def _editor(box, n: NoticeConditions) -> None:
     """담당자 수정은 세션에만 반영한다. 수정본은 JSON 다운로드로만 내보낸다."""
     edits: dict = st.session_state["notice_edits"]
     cur = edits.get(n.notice_id, n)
-    with st.sidebar.expander("조건 편집기" + (" · 수정됨" if n.notice_id in edits else ""), expanded=False):
+    with box.expander("조건 편집기" + (" · 수정됨" if n.notice_id in edits else ""), expanded=False):
         with st.form(f"edit-{n.notice_id}"):
             min_years = st.number_input("경과연수(년 이상)", 0, 100, cur.min_years or 0)
             c1, c2 = st.columns(2)
@@ -104,43 +105,66 @@ def apply_region(codes: list[str], label: str = "", current: str | None = None) 
 
 
 def take_pending_notice() -> None:
-    """추출 직후 사이드바 '공고'에서 그 초안을 고른 상태로(위젯을 만들기 전에 불러야 한다)."""
+    """추출 직후 작업 화면 '공고'에서 그 초안을 고른 상태로(위젯을 만들기 전에 불러야 한다)."""
     pick = st.session_state.pop("pending_notice", None)
     if pick:
         for code in pick[0]:
             st.session_state[f"notice-{code}-False"] = pick[1]
 
 
-def render() -> Ctx | None:
-    """사이드바. 지역(시군구)이 정해지지 않았으면 None."""
-    sb = st.sidebar
-    if sb.button("← 처음 화면", use_container_width=True):
-        st.session_state["stage"] = "home"
-        st.rerun()
-    account.render_status(sb)
-    sb.divider()
-    sb.header("지역·조건")
+def _option(show: bool, name: str, default, widget_name: str, label: str, **kw):
+    """판정 설정 하나. 다른 화면에서는 위젯을 그리지 않으므로 값을 judge_opts에 따로 둔다."""
+    ss = st.session_state
+    saved: dict = ss.setdefault("judge_opts", {})
+    if not show:
+        return saved.get(name, default)
+    key = f"opt-{name}"
+    if key not in ss:
+        ss[key] = saved.get(name, default)
+    value = getattr(st, widget_name)(label, key=key, **kw)
+    if value == default:  # 판정 기준일의 '오늘'처럼 바뀌는 기본값은 보관하지 않는다
+        saved.pop(name, None)
+    else:
+        saved[name] = value
+    return value
+
+
+def render(show: bool) -> Ctx | None:
+    """조회 조건(읍·면·동, 공고, 판정 설정)을 읽어 돌려준다. 지역(구·군)이 정해지지 않았으면 None.
+
+    show=True(지역 일괄 대조)일 때만 조건 칸을 그린다. 지도·안내문은 여기서 고른 값을 그대로 쓴다.
+    지역(구·군)은 처음 화면에서 바꾼다.
+    """
     take_pending_notice()
-    reg = region_picker.render(sb, "sb", search=True)
+    reg = region_picker.current()
     if not reg.ready:
         return None
+    panel = st.container(border=True, key="query-panel") if show else None
+    if show:
+        dong_col, notice_col = panel.columns(2, gap="large")
+        reg = region_picker.render_dongs(dong_col, "work")
     sgg, sido, sgg_name = reg.sigungu_cd, reg.sido, reg.sigungu_name
-    bjds, dong_names, all_sel = reg.bjdong_cds, reg.bjdong_names, reg.all_selected
 
-    eval_date = sb.date_input("판정 기준일", date.today(), format="YYYY-MM-DD")
+    ss = st.session_state
+    settings = panel.expander("판정 설정") if show else nullcontext()
+    with settings:
+        eval_date = _option(show, "date", date.today(), "date_input", "판정 기준일", format="YYYY-MM-DD")
+        include_annex = _option(show, "annex", False, "checkbox", "부속건축물도 판정")
+        excl_coll = _option(show, "collective", False, "checkbox", "집합건물 제외(공고·조례 공통)")
+        test_mode = False  # '다른 지역 공고 적용(시험용)' 선택지는 화면에서 뺐다(내부 처리는 그대로)
+        if show and st.button("조회 결과 모두 지우기", help="조회한 건축물대장·판정 결과·고친 조건을 모두 지웁니다."):
+            clear()
+            st.rerun()
 
     bad: list[str] = []
     by_id: dict = {}
     for n in account.own_notices() + load_notices(skipped=bad):  # 같은 공고 ID면 내 것(계정·세션)이 먼저
         by_id.setdefault(n.notice_id, n)
     all_notices = list(by_id.values())
-    for b in bad:
-        sb.warning(f"공고 파일을 읽지 못해 건너뜁니다 · {b}")
     local = notices_for(sgg, all_notices)
-    test_mode = sb.checkbox("다른 지역 공고 적용(시험용)", help="결과 전체에 '시험용'이 표시됩니다.")
     pool = all_notices if test_mode else local
     # 방금 추출한 초안(미검수)도 고를 수 있게: 저장 전에 바로 판정해 볼 수 있다
-    draft = (st.session_state.get("draft") or {}).get("notice")
+    draft = (ss.get("draft") or {}).get("notice")
     is_draft = bool(draft and not test_mode and sgg in draft.sigungu_codes and draft.notice_id not in {n.notice_id for n in pool})
     if is_draft:
         pool = [draft] + pool
@@ -148,33 +172,31 @@ def render() -> Ctx | None:
     if is_draft:
         labels[draft.notice_id] = "추출 초안 · " + labels[draft.notice_id]
     order = [n.notice_id for n in pool] + [NO_NOTICE]  # 접수 시작일이 최신인 공고가 기본
-    chosen = wheel_picker.wheel_select(sb, "공고", order, format_func=labels.get, key=f"notice-{sgg}-{test_mode}", font_size=".9rem")
+    key = f"notice-{sgg}-{test_mode}"
+    if show:
+        for b in bad:
+            notice_col.warning(f"공고 파일을 읽지 못해 건너뜁니다 · {b}")
+        chosen = wheel_picker.wheel_select(notice_col, "공고", order, format_func=labels.get, key=key, font_size=".9rem")
+    else:
+        chosen = ss.get(key) if ss.get(key) in order else order[0]
     notice = next((n for n in pool if n.notice_id == chosen), None)
     is_test = bool(test_mode and notice and sgg not in notice.sigungu_codes)
 
     edited = False
     if notice:
-        _editor(notice)
-        if notice.notice_id in st.session_state["notice_edits"]:
-            notice = st.session_state["notice_edits"][notice.notice_id]
+        if show:
+            _editor(panel, notice)
+        if notice.notice_id in ss["notice_edits"]:
+            notice = ss["notice_edits"][notice.notice_id]
             edited = True
-
-    with sb.expander("판정 옵션"):
-        include_annex = st.checkbox("부속건축물도 판정", False)
-        excl_coll = st.checkbox("집합건물 제외(공고·조례 공통)", False)
-
-    sb.divider()
-    if sb.button("조회 결과 모두 지우기", help="이 창에서 조회한 건축물대장·판정 결과·고친 조건을 모두 지웁니다."):
-        clear()
-        st.rerun()
 
     return Ctx(
         sido=sido,
         sigungu_cd=sgg,
         sigungu_name=sgg_name,
-        bjdong_cds=bjds,
-        bjdong_names=dong_names,
-        all_selected=all_sel,
+        bjdong_cds=reg.bjdong_cds,
+        bjdong_names=reg.bjdong_names,
+        all_selected=reg.all_selected,
         eval_date=eval_date,
         notice=notice,
         notice_edited=edited,

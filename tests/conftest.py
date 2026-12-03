@@ -31,6 +31,7 @@ def _isolate_app_data(tmp_path, monkeypatch):
     monkeypatch.setenv("NAVER_MAP_KEY_ID", "")  # 실제 .env의 네이버 지도 키로 테스트가 외부를 부르지 않게
     monkeypatch.setenv("NAVER_MAP_KEY_SECRET", "")
     monkeypatch.setenv("LLM_USAGE_LOG", str(tmp_path / "llm_usage.csv"))  # 실제 data/logs에 쓰지 않게
+    monkeypatch.setenv("DATABASE_URL", "")  # .env에 실제 접속 주소가 있어도 테스트는 쓰지 않는다(PostgreSQL 시험은 따로)
     empty = tmp_path / "notices"
     empty.mkdir()
     monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)

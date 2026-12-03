@@ -1,7 +1,8 @@
 """소규모 노후건축물 안전점검 지원 대상 선별 — Streamlit 앱.
 
 처음 화면(app/home.py): 지역 선택(도·시·구·동, 이름 검색) | 공고문 올리기 → '공고·조례 검색' 버튼 → '후보 건물 찾기'.
-작업 화면: 사이드바(지역·공고·옵션) + ② 후보 목록·지도(한 화면) | ③ 안내문(단계 번호는 단계 표시줄에만). 공고 분석·조건 검수는 처음 화면에서.
+작업 화면: ② 후보 목록·지도(위에 조회 조건 패널, 한 화면) | ③ 안내문 | 상급자 보고서(단계 밖). 좌측 사이드바는 쓰지 않는다.
+지역(구·군)은 처음 화면에서 고르고, 읍·면·동·공고·판정 설정은 ② 위 패널에서 고른다. 공고 분석·조건 검수는 처음 화면에서.
 
 실행(저장소 루트):  streamlit run app/main.py
 
@@ -21,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import account, candidates_view, guest, home, motion, report_view, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import account, candidates_view, guest, home, motion, region_picker, report_view, sidebar, state, tab_letters, tab_region  # noqa: E402
 from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
 
@@ -61,14 +62,14 @@ usage.set_subject(f"account:{account.current()['account_id']}" if account.is_mem
 
 
 def work() -> None:
-    ctx = sidebar.render()
-    if ctx is None:
-        st.info("왼쪽에서 지역(구·군)을 고르세요. 처음 화면에서 고를 수도 있습니다.")
+    heading, who = st.columns([4, 1], vertical_alignment="center")
+    account.render_status(who)  # 사이드바가 없으므로 사용자·로그아웃은 오른쪽 위에
+    if not region_picker.current().ready:
+        st.info("처음 화면에서 지역(구·군)을 고르세요.")
         if st.button("← 처음 화면으로"):
             st.session_state["stage"] = "home"
             st.rerun()
         return
-    motion.region_heading(ctx.region_label, ctx.dong_label)
     ss = st.session_state
     ss["visited_work"] = True  # 처음 화면으로 돌아가도 ②·③ 단계로 바로 돌아올 수 있게
     if ss.get("screen") not in SCREENS:
@@ -83,6 +84,9 @@ def work() -> None:
         st.button("상급자 보고서", icon=":material/summarize:", key="open-report",
                   on_click=lambda: ss.update(report_from=section, screen="report"))
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
+        ctx = sidebar.render(show=section == "region")  # 조건 칸은 지역 일괄 대조에만 그린다
+        with heading:  # 읍·면·동을 고른 뒤의 값으로 위 제목을 채운다
+            motion.region_heading(ctx.region_label, ctx.dong_label)
         if section == "region":
             candidates_view.render(ctx)
         elif section == "letters":

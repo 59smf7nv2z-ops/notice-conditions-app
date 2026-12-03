@@ -140,7 +140,7 @@ def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     """조회·판정 버튼과 현황(건수). 보여 줄 판정 결과와 그 동 목록을 돌려준다."""
     banners(ctx)
     if not ctx.bjdong_cds:
-        st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
+        st.info("위 조회 조건에서 읍·면·동을 하나 이상 고르세요.")
         return None, []
 
     try:

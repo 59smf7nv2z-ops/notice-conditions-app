@@ -1,7 +1,7 @@
 """공고 찾기: '검색'을 누르면 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 여러 건을 분류·추출해 한 조건으로 합친다.
 
 - search: '검색' 버튼을 눌렀을 때만 찾는다(검색 3회 + 글마다 LLM 1회, 최대 3건). 지역을 고르기만 해서는 호출하지 않는다.
-  합친 조건은 초안(미검수)으로 열고, 사이드바 '공고'에서 고른 상태로, 공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
+  합친 조건은 초안(미검수)으로 열고, 작업 화면 '공고'에서 고른 상태로, 공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
 - panel: 후보 목록(인터넷 주소). 여러 글에 체크해 '추출·합성'을 다시 할 수 있다. 같은 글은 LLM을 다시 부르지 않는다.
 - 검수된 공고(접수 마감 전)가 있으면 검색하지 않는다. 첨부파일(HWP·PDF)은 링크만 보여 준다.
 """
@@ -35,7 +35,7 @@ def _cache() -> dict:
 
 
 def _set_draft(sgg: str, a: nh.AutoExtract, provider_name: str) -> str:
-    """합친 조건을 초안으로 열고 지역 선택·사이드바 공고에 적용. 반환: 지역 안내문."""
+    """합친 조건을 초안으로 열고 지역 선택·작업 화면 공고에 적용. 반환: 지역 안내문."""
     m = a.merged
     n = m.notice
     region = sidebar.apply_region(n.sigungu_codes or [sgg], n.local_gov or "", current=sgg)
@@ -99,7 +99,7 @@ def summary(res: nh.HuntResult | None, eval_date: date, label: str) -> None:
     a = res.auto
     if res.stage == "reviewed":
         lines = [f"**{n.program_name or n.notice_id}** · {n.summary() or '판정 조건 없음(법정 기준)'}" for n in res.notices]
-        st.success(f"공고: {label}의 {res.message} 사이드바 '공고'에서 고르세요.  \n" + "  \n".join(lines))
+        st.success(f"공고: {label}의 {res.message} 작업 화면 '공고'에서 고르세요.  \n" + "  \n".join(lines))
         return
     if a and a.merged is not None:
         links = " · ".join(f"[{s.title[:40]}]({s.url})" for s in a.merged.sources)

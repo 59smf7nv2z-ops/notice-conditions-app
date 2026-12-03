@@ -59,7 +59,7 @@ def test_saved_first_flow(app_server, page: Page, tmp_path):
     expect(page.get_by_text("사용승인 후 40년 이상").first).to_be_visible(timeout=WAIT)
 
     page.get_by_role("button", name="불러오기").first.click()
-    expect(page.get_by_role("button", name="← 처음 화면")).to_be_visible(timeout=WAIT)  # 작업 화면에만 있는 버튼
+    expect(page.get_by_role("button", name="상급자 보고서")).to_be_visible(timeout=WAIT)  # 작업 화면에만 있는 버튼
     step(page, "1 지역·공고 조건")
     expect(group).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="삭제").first.click()
