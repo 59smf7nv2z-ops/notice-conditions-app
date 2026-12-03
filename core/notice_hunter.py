@@ -127,6 +127,7 @@ class HuntResult:
     calls: int = 0
     auto: "AutoExtract | None" = None
     diagnostics: list = field(default_factory=list)  # source_check.Diagnosis, 출처마다 마지막 결과(저장된 검색 결과면 비어 있음)
+    followup_message: str = ""  # 읽은 공고가 모두 마감이라 '추가 모집'을 더 찾았을 때의 안내
 
 
 # ---------------------------------------------------------------- 네이버 검색
@@ -382,10 +383,12 @@ def score_candidates(cands: list[Candidate], target: SearchTarget, today: date) 
 
 
 def search_candidates(region_name: str, today: date, session: requests.Session | None = None, display: int = 20,
-                      sido_only: bool = False) -> tuple[list[Candidate], int]:
+                      sido_only: bool = False, *, followup: bool = False) -> tuple[list[Candidate], int]:
     """region_name: 시군구코드(5자리) 또는 '대전광역시 중구' 같은 이름. 반환: (관련도순 후보, 호출 횟수).
 
     sido_only: 시·도 단위로 넓혀 한 번 더 찾는다(시·군·구 후보가 없을 때). 받은 글은 scope='sido'.
+    followup: 읽은 공고가 모두 마감일 때 '추가 모집' 웹문서만 한 번 찾는다.
+    웹문서에서 그 지역 공식 사이트의 신청 공고를 찾으면 뉴스는 찾지 않는다(local_official).
     """
     cfg = naver_config()
     session = session or requests.Session()
@@ -394,7 +397,12 @@ def search_candidates(region_name: str, today: date, session: requests.Session |
     seen: dict[str, Candidate] = {}
     calls = 0
     urls = {"news": cfg["news_url"], "web": cfg["web_url"]}
-    for kind, q, extra in (queries_for_sido if sido_only else queries_for)(target, today):
+    queries = (queries_for_sido if sido_only else queries_for)(target, today)
+    if followup:
+        queries = [("web", f"{today.year}년 {target.query_name} 노후 건축물 안전점검 추가 모집", {})]
+    for kind, q, extra in queries:
+        if kind == "news" and local_official(list(seen.values()), target, today):
+            break  # 그 지역 공식 신청 공고가 이미 있으면 뉴스는 부르지 않는다
         url = urls[kind]
         if not url:
             continue  # 웹문서 엔드포인트가 설정되지 않음
@@ -723,6 +731,28 @@ def auto_pick(cands: list[Candidate]) -> list[Candidate]:
     return [c for c in cands if c.score >= AUTO_MIN_SCORE and not is_file_link(c)]
 
 
+def local_official(cands: list[Candidate], target: SearchTarget, today: date) -> Candidate | None:
+    """그 지역 지자체 사이트(여러 기관 공용 사이트 제외)의 올해(또는 연도 모름) 신청·모집 공고 한 건."""
+    ranked = score_candidates(list(cands), target, today)
+    return recommended_notice([
+        c for c in ranked
+        if _host_is_region(c.source, target) and not _shared(c.source) and c.year in (None, today.year)
+        and re.search(r"신청|접수|모집|지원\s*사업\s*공고", c.title)
+    ])
+
+
+def recommended_notice(cands: list[Candidate]) -> Candidate | None:
+    """관련도순 지역 검색 결과에서 신청 안내로 보이는 공식 게시물 한 건을 고른다."""
+    for c in auto_pick(cands):
+        if c.source_type != "OFFICIAL_NOTICE" or not _official(c.source):
+            continue
+        if re.search(r"보도자료|수행기관|입찰|선정결과", c.title) or DONE_RE.search(c.title):
+            continue
+        if APPLY_RE.search(c.title):
+            return c
+    return None
+
+
 def process_source(
     cand: Candidate, provider: LLMProvider, sigungu_cd: str | None = None, session: requests.Session | None = None,
 ) -> SourceResult:
@@ -795,6 +825,31 @@ def extract_sources(
 # ---------------------------------------------------------------- 전체 순서
 
 
+def search_after_closure(res: HuntResult, region: str, today: date, session: requests.Session | None = None) -> None:
+    """실제로 읽은 신청 공고가 모두 마감이면 새 링크만 한 번 더 찾는다."""
+    if res.followup_message or not res.auto or not res.auto.used:
+        return
+    if any(r.extract.notice.period_status(today)[0] != "CLOSED" for r in res.auto.used):
+        return
+    try:
+        candidates, calls = search_candidates(region, today, session, followup=True)
+    except HunterError as exc:
+        res.followup_message = f"추가 모집 검색 실패: {exc}. 다시 검색해 주세요."
+        return
+    res.calls += calls
+    if not calls:
+        res.followup_message = "웹문서 검색 설정이 없어 추가 모집을 조회할 수 없습니다."
+        return
+    known = {c.url for c in res.candidates}
+    fresh = [c for c in candidates if c.url not in known]
+    res.candidates = sorted([*res.candidates, *fresh], key=lambda c: (c.score, c.date or str(c.year or "")), reverse=True)
+    res.message = f"검색 후보 {len(res.candidates)}건."
+    if fresh:
+        res.followup_message = f"확인된 공고가 모두 마감되어 추가 모집을 검색했습니다. 새 후보 {len(fresh)}건의 접수 기간을 확인해 주세요."
+    else:
+        res.followup_message = "확인된 공고가 모두 마감되어 추가 모집을 검색했지만 새 후보를 찾지 못했습니다."
+
+
 def hunt(
     sigungu_cd: str, region_name: str, today: date, has_ordinance: bool,
     session: requests.Session | None = None, auto_provider: LLMProvider | None = None, cache: dict | None = None,
@@ -816,20 +871,23 @@ def hunt(
     if hit:
         d = json.loads(hit[0])
         cands, calls, note, n_bojo, widened = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"], d.get("widened", False)
+        skipped = d.get("portal_skipped", False)
         saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 검색'을 누르세요."
     else:
         token = _diags.set([])
         try:
-            cands, calls, note, n_bojo, widened = _search(region, today, session)
+            cands, calls, note, n_bojo, widened, skipped = _search(region, today, session)
         finally:
             got = _diags.get() or []
             _diags.reset(token)
         diagnostics = list({d.source: d for d in got}.values())  # 출처마다 마지막 결과
         if not note:  # 네이버 미설정·포털 실패가 없을 때만 저장(다음에 다시 찾게)
-            api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo, "widened": widened},
+            api_cache.put("hunt", key, json.dumps({"cands": [asdict(c) for c in cands], "bojo": n_bojo, "widened": widened, "portal_skipped": skipped},
                                                   ensure_ascii=False))
     if widened:
         saved = " 시·군·구 공고가 없어 시·도 단위로 넓혀 찾았습니다." + saved
+    if skipped:
+        saved = " 이 지역 공식 사이트의 신청 공고를 찾아 뉴스·보조금통합포털은 찾지 않았습니다." + saved
     if not cands:
         return HuntResult("none", calls=calls, message=note + "이 지역 공고를 찾지 못했습니다. " + _fallback(has_ordinance) + saved,
                           diagnostics=diagnostics)
@@ -839,13 +897,15 @@ def hunt(
         picks = auto_pick(cands)
         if picks:
             res.auto = extract_sources(picks, auto_provider, sigungu_cd, session, max_sources=AUTO_MAX_SOURCES, cache=cache)
+            search_after_closure(res, sigungu_cd or region_name, today, session)
         else:
             res.message += " 올해 공고로 보이는 글이 없어 자동 추출은 하지 않았습니다. 링크를 골라 추출하세요."
     return res
 
 
-def _search(region: str, today: date, session: requests.Session | None) -> tuple[list[Candidate], int, str, int, bool]:
-    """네이버 + 보조금 포털. (관련도순 후보, 네이버 호출 수, 실패 안내, 포털 후보 수, 시·도로 넓혔는지).
+def _search(region: str, today: date, session: requests.Session | None) -> tuple[list[Candidate], int, str, int, bool, bool]:
+    """네이버 → (그 지역 공식 신청 공고를 못 찾았을 때만) 보조금 포털.
+    (관련도순 후보, 네이버 호출 수, 실패 안내, 포털 후보 수, 시·도로 넓혔는지, 공식 공고가 있어 포털을 건너뛰었는지).
 
     시·군·구 후보가 하나도 없으면 시·도 단위로 한 번 더 찾는다(세종처럼 시·도가 곧 지역이면 넓히지 않음). 실패 안내가 있으면 저장하지 않는다.
     """
@@ -854,16 +914,19 @@ def _search(region: str, today: date, session: requests.Session | None) -> tuple
         cands, calls = search_candidates(region, today, session)
     except NotConfigured as e:
         note = f"네이버 검색을 쓸 수 없습니다({e}). "
-    try:  # 키가 필요 없는 보조금 포털은 네이버가 안 돼도 찾는다. 포털 장애로 네이버 결과까지 잃지 않게 실패는 안내만
-        bojo = bojo_candidates(region, today, session)
-    except (HunterError, requests.RequestException) as e:
-        bojo, note = [], note + f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
+    skipped = bool(cands) and local_official(cands, search_target(region), today) is not None
+    bojo: list[Candidate] = []
+    if not skipped:  # 공식 사이트 검색이 실패하면(못 찾음·네이버 미설정) 키가 필요 없는 보조금 포털을 찾는다
+        try:  # 포털 장애로 네이버 결과까지 잃지 않게 실패는 안내만
+            bojo = bojo_candidates(region, today, session)
+        except (HunterError, requests.RequestException) as e:
+            note += f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
     widened = False
     toks = ((regions.name_of(region) if re.fullmatch(r"\d{5}", region) else region) or "").split()
     if not cands and not bojo and not note and len(toks) > 1:
         cands, more = search_candidates(region, today, session, sido_only=True)
         calls, widened = calls + more, True
-    return sorted(cands + bojo, key=lambda c: c.score, reverse=True), calls, note, len(bojo), widened  # 같은 점수는 네이버 글이 앞
+    return sorted(cands + bojo, key=lambda c: c.score, reverse=True), calls, note, len(bojo), widened, skipped  # 같은 점수는 네이버 글이 앞
 
 
 def _fallback(has_ordinance: bool) -> str:

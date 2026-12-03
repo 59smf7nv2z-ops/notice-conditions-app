@@ -490,10 +490,14 @@ def test_hunt_results_are_a_checkable_list(fakes, wheels, monkeypatch):
     assert not at.exception and not at.dataframe
     text = " ".join(m.value for m in at.markdown)
     assert "소규모 노후건축물 안전점검 \\[2026\\]" in text and ":violet-badge[보조사업]" in text and "관련도" not in text
+    # 공식 사이트(구청)의 신청 안내는 '추천'으로 미리 체크된다(final-search)
+    assert "추천 · 공식 사이트 신청 안내" in text
     box = next(c for c in at.checkbox if "종로구 노후 건축물" in c.label)
-    assert box.value is False and not any("조건 뽑아 합치기" in b.label for b in at.button)
-    box.check().run()
-    assert any(b.label.startswith("고른 글 1건에서 조건 뽑아 합치기") for b in at.button)
+    assert box.value is True and any(b.label.startswith("고른 글 1건에서 조건 뽑아 합치기") for b in at.button)
+    other = next(c for c in at.checkbox if "[2026]" in c.label)
+    assert other.value is False
+    other.check().run()
+    assert any(b.label.startswith("고른 글 2건에서 조건 뽑아 합치기") for b in at.button)
 
 
 def test_reviewed_notice_shows_its_conditions(fakes, wheels, monkeypatch):

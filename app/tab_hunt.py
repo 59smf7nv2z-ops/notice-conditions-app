@@ -1,7 +1,9 @@
 """공고 찾기: '검색'을 누르면 네이버·보조금통합포털 검색 → 올해 공고로 보이는 글 여러 건을 분류·추출해 한 조건으로 합친다.
 
-- search: '검색' 버튼을 눌렀을 때만 찾는다(검색 3회 + 글마다 LLM 1회, 최대 3건). 지역을 고르기만 해서는 호출하지 않는다.
-  합친 조건은 초안(미검수)으로 열고, 작업 화면 '공고'에서 고른 상태로, 공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
+- search: '검색' 버튼을 눌렀을 때만 찾는다. 지역을 고르기만 해서는 호출하지 않는다. 네이버 웹문서 2회 → 그 지역 공식 사이트의
+  신청 공고를 찾지 못했을 때만 뉴스 1회와 보조금통합포털을 더 찾는다. 올해 글은 글마다 LLM 1회(최대 3건). 읽은 공고가 모두 마감이면
+  '추가 모집'을 웹문서로 한 번 더 찾는다. 합친 조건은 초안(미검수)으로 열고, 작업 화면 '공고'에서 고른 상태로,
+  공고 지역(읍·면·동 전체)을 지역 선택에 적용한다.
 - panel: 후보 목록(인터넷 주소). 여러 글에 체크해 '추출·합성'을 다시 할 수 있다. 같은 글은 LLM을 다시 부르지 않는다.
 - 검수된 공고(접수 마감 전)가 있으면 검색하지 않는다. 첨부파일(HWP·PDF)은 링크만 보여 준다.
 """
@@ -101,6 +103,8 @@ def summary(res: nh.HuntResult | None, eval_date: date, label: str) -> None:
         lines = [f"**{n.program_name or n.notice_id}** · {n.summary() or '판정 조건 없음(법정 기준)'}" for n in res.notices]
         st.success(f"공고: {label}의 {res.message} 작업 화면 '공고'에서 고르세요.  \n" + "  \n".join(lines))
         return
+    if res.followup_message:
+        st.info(res.followup_message)
     if a and a.merged is not None:
         links = " · ".join(f"[{s.title[:40]}]({s.url})" for s in a.merged.sources)
         st.success(f"공고 글 {len(a.merged.sources)}건에서 조건을 뽑아 합쳤습니다: {links}")
@@ -147,18 +151,20 @@ def _md(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>#|~$])", r"\\\1", text)
 
 
+RECOMMENDED = ":green-badge[추천 · 공식 사이트 신청 안내]"
 PREV_YEAR = ":orange-badge[전년도 참고용]"
 SIDO_SCOPE = ":gray-badge[시·도 단위]"
 
 
-def _cand_row(c: nh.Candidate, value: bool, key: str, today: date) -> bool:
-    """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True."""
+def _cand_row(c: nh.Candidate, value: bool, key: str, today: date, recommended: bool = False) -> bool:
+    """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True. recommended면 '추천' 표시."""
     with st.container(border=True):
         left, right = st.columns([1, 24])
         on = left.checkbox(f"고르기: {c.title}", value=value, key=key, label_visibility="collapsed")
         when = c.date or (f"{c.year}년" if c.year else "날짜 모름")
         url = c.url.replace("(", "%28").replace(")", "%29")  # 괄호가 마크다운 링크를 끊지 않게
-        badges = (f" {PREV_YEAR}" if nh.prev_year(c, today) else "") + (f" {SIDO_SCOPE}" if c.scope == "sido" else "")
+        badges = (f" {RECOMMENDED}" if recommended else "") + (f" {PREV_YEAR}" if nh.prev_year(c, today) else "") \
+            + (f" {SIDO_SCOPE}" if c.scope == "sido" else "")
         right.markdown(f"**[{_md(c.title)}]({url})**  \n{KIND[c.kind]}{badges} {_md(c.source)} · {when}")
         if c.snippet:
             right.caption(_md(c.snippet))
@@ -213,14 +219,17 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
                     st.markdown(f"- [{label_}]({url})")
 
     checked = {r.candidate.url for r in a.used} if a else set()
+    rec = nh.recommended_notice(res.candidates)  # 공식 사이트의 신청·공고 안내 한 건: 아무것도 안 골랐으면 미리 체크
+    if rec and not checked:
+        checked.add(rec.url)
     st.caption("올해 글, 구청 사이트, 신청 안내일수록 위에 놓았습니다. 체크한 글을 각각 추출해 같은 사업끼리 한 조건으로 합칩니다.")
     sig = hash(frozenset(checked)) & 0xFFFFFFFF  # 추출 뒤에는 쓴 글에 체크가 새로 놓이게
     cands = res.candidates
-    picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date)]
+    row = lambda i, c: _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date, c is rec)  # noqa: E731
+    picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if row(i, c)]
     if len(cands) > SHOW_FIRST:
         with st.expander(f"나머지 {len(cands) - SHOW_FIRST}건"):
-            picked += [c for i, c in enumerate(cands[SHOW_FIRST:], SHOW_FIRST)
-                       if _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date)]
+            picked += [c for i, c in enumerate(cands[SHOW_FIRST:], SHOW_FIRST) if row(i, c)]
     if not picked:
         return
     if len(picked) > MAX_PICK:
@@ -244,6 +253,8 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
                 st.error(str(e))
                 return
         res.auto = a2
+        if not stt.is_mock:
+            nh.search_after_closure(res, sgg, eval_date)
         if a2.merged is None:
             st.warning("고른 글에서 조건을 뽑지 못했습니다.")
             _status_lines(a2)

@@ -69,7 +69,29 @@ def test_hunt_cached_until_refresh(monkeypatch):
     monkeypatch.setattr(nh, "bojo_candidates", lambda *a, **k: calls.append("bojo") or [])
     first = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
     second = nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
-    assert calls == ["naver", "bojo"] and second.candidates == first.candidates and "저장된 검색 결과" in second.message
+    # 종로구청 사이트의 신청 공고를 찾았으므로 보조금 포털은 찾지 않는다(final-search 통합)
+    assert calls == ["naver"] and second.candidates == first.candidates and "저장된 검색 결과" in second.message
+    assert "보조금통합포털은 찾지 않았습니다" in first.message and "보조금통합포털은 찾지 않았습니다" in second.message
+    nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True, refresh=True)
+    assert calls == ["naver", "naver"]
+
+
+def test_portal_searched_when_no_official_notice(monkeypatch):
+    """공식 사이트 신청 공고를 못 찾으면(뉴스만 있음·네이버 미설정) 보조금 포털을 찾는다."""
+    monkeypatch.setattr(nh, "load_notices", lambda: [])
+    calls = []
+    news = nh.Candidate("종로구 노후 건축물 무료 안전점검", "https://news.example.com/1", "news.example.com", "2026-03-01", "news",
+                        score=6, year=2026)
+    monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: calls.append("naver") or ([news], 3))
+    monkeypatch.setattr(nh, "bojo_candidates", lambda *a, **k: calls.append("bojo") or [])
+    nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True)
+    assert calls == ["naver", "bojo"]
+
+    def not_configured(*a, **k):
+        calls.append("naver")
+        raise nh.NotConfigured("키 없음")
+
+    monkeypatch.setattr(nh, "search_candidates", not_configured)
     nh.hunt("11110", "서울특별시 종로구", TODAY, has_ordinance=True, refresh=True)
     assert calls == ["naver", "bojo", "naver", "bojo"]
 

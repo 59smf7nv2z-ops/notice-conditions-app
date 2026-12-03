@@ -1,6 +1,7 @@
 """단계 7: 공고 탐색(네이버 검색 모킹)과 조례 동기화 로직. 외부 호출 없음."""
 
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 import responses
@@ -62,7 +63,7 @@ def hub_env(monkeypatch):
 
 @responses.activate
 def test_hub_style_web_and_news(hub_env):
-    responses.get(nh.NAVER_HUB["web_url"], json={"items": [web_item("2026년 <b>소규모 노후 건축물</b> 안전점검 신청 안내", "https://www.jongno.go.kr/notice/1")]})
+    responses.get(nh.NAVER_HUB["web_url"], json={"items": [web_item("2026년 <b>소규모 노후 건축물</b> 안전점검 안내", "https://www.jongno.go.kr/notice/1")]})
     # 가이드 응답 예시 형태
     responses.get(nh.NAVER_HUB["news_url"], json={
         "lastBuildDate": "Thu, 11 Jun 2026 19:03:00 +0900", "total": 1, "start": 1, "display": 1,
@@ -102,6 +103,19 @@ def test_search_candidates_developers_headers_and_dedupe(naver_env):
     assert first.headers["X-Naver-Client-Id"] == "id" and first.headers["X-Naver-Client-Secret"] == "secret"
     assert "sort=" not in first.url  # 웹문서는 정렬 파라미터 없음
     assert cands[1].source_type == "NEWS" and cands[0].source_type == "OFFICIAL_NOTICE"
+
+
+@responses.activate
+@pytest.mark.parametrize("host,expected_calls", [("www.djjunggu.go.kr", 2), ("www.bsjunggu.go.kr", 3)])
+def test_local_application_skips_news_only_for_matching_district(naver_env, host, expected_calls):
+    web = nh.NAVER_DEVELOPERS["web_url"]
+    news = nh.NAVER_DEVELOPERS["news_url"]
+    responses.get(web, json={"items": []})
+    responses.get(web, json={"items": [web_item("2026년 노후 건축물 안전점검 신청 안내", f"https://{host}/post")]})
+    if expected_calls == 3:
+        responses.get(news, json={"items": []})
+    _, calls = nh.search_candidates("30140", TODAY)
+    assert calls == len(responses.calls) == expected_calls
 
 
 @responses.activate
@@ -160,6 +174,7 @@ def test_hunt_auto_extracts_top_candidate(hub_env, monkeypatch):
     responses.get(url, body=long_page, content_type="text/html; charset=utf-8")
     r = nh.hunt("30140", "대전광역시 중구", TODAY, has_ordinance=False, auto_provider=MockProvider())
     assert r.stage == "search" and r.auto and r.auto.extract is not None
+    assert r.calls == 3 and "새 후보를 찾지 못했습니다" in r.followup_message
     n = r.auto.extract.notice
     assert n.source_url == url and n.reviewed is False and n.sigungu_codes == ["30140"] and not r.auto.region_mismatch
     # 다른 지역을 고른 상태에서 대전 중구 글이 추출되면 불일치로 표시
@@ -173,6 +188,25 @@ def test_auto_extract_skips_blocked_pages(hub_env):
     responses.get("https://gu.example.go.kr/robots.txt", body="User-agent: *\nDisallow: /\n")
     a = nh.extract_sources([blocked], MockProvider())
     assert a.extract is None and a.skipped and "robots" in a.skipped[0][1]
+
+
+@pytest.mark.parametrize("other_status,expected", [("OPEN", 0), ("UNKNOWN", 0), ("NOT_STARTED", 0), ("CLOSED", 1)])
+def test_followup_only_when_all_sources_closed(monkeypatch, other_status, expected):
+    old = nh.Candidate("기존", "https://example.go.kr/1", "example.go.kr", "", "web")
+    new = nh.Candidate("추가 모집", "https://example.go.kr/2", "example.go.kr", "", "web")
+    sources = []
+    for status in ("CLOSED", other_status):
+        notice = SimpleNamespace(period_status=lambda today, s=status: (s, ""))
+        sources.append(nh.SourceResult(old, extract=SimpleNamespace(notice=notice), status="used"))
+    res = nh.HuntResult("search", candidates=[old], auto=nh.AutoExtract(sources=sources))
+    def search(region, today, session, *, followup):
+        assert followup and region == "30140"
+        return [old, new], 1
+    monkeypatch.setattr(nh, "search_candidates", search)
+    for _ in range(2):
+        nh.search_after_closure(res, "30140", TODAY)
+    assert res.calls == expected
+    assert res.candidates == ([old, new] if expected else [old])
 
 
 @responses.activate
