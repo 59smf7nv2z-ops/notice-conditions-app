@@ -122,6 +122,28 @@ def geocode_naver(session: requests.Session, address: str, bcode10: str, keys: t
     raise AssertionError("unreachable")
 
 
+def naver_jibun(address: str, session: requests.Session | None = None) -> list[str]:
+    """도로명(또는 아무) 주소 → 네이버가 찾은 지번 주소 목록. 키가 없으면 GeocodeAuthError. 결과는 저장하지 않는다(호출한 화면이 세션에만)."""
+    keys = naver_keys()
+    if not keys:
+        raise GeocodeAuthError("NO_KEY", "도로명 주소를 찾으려면 네이버 지도 키가 필요합니다. 지번(읍·면·동과 번지)으로 입력해 주세요.")
+    session = session or requests.Session()
+    headers = {"x-ncp-apigw-api-key-id": keys[0], "x-ncp-apigw-api-key": keys[1], "Accept": "application/json"}
+    usage.record("geocode_api")
+    try:
+        r = session.get(NAVER_GEOCODE_URL, params={"query": address}, headers=headers, timeout=TIMEOUT)
+    except requests.RequestException as e:
+        raise GeocodeError("NETWORK", "네이버 지오코딩에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.") from e
+    if r.status_code in (401, 403):
+        raise GeocodeAuthError("NAVER_AUTH", "네이버 지오코딩 인증 실패: NAVER_MAP_KEY_ID·SECRET과 NCP Maps(Geocoding) 이용 신청을 확인하세요.")
+    if r.status_code >= 400:
+        raise GeocodeError(str(r.status_code), f"네이버 지오코딩 오류(HTTP {r.status_code})")
+    try:
+        return [a.get("jibunAddress") or "" for a in r.json().get("addresses") or []]
+    except ValueError as e:
+        raise GeocodeError("PARSE", "네이버 지오코딩 응답을 읽지 못했습니다") from e
+
+
 def parse_geocode(status_code: int, payload: dict) -> tuple[float, float] | None:
     """응답 → (위도, 경도). 못 찾으면 None. 오류면 예외."""
     if status_code >= 500:

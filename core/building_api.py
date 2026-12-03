@@ -177,10 +177,12 @@ def parse_response(status: int, text: str) -> tuple[list[dict], int]:
 
 
 def fetch_page(
-    session: requests.Session, sigungu_cd: str, bjdong_cd: str, page: int, rows: int = MAX_ROWS, key: str | None = None
+    session: requests.Session, sigungu_cd: str, bjdong_cd: str, page: int, rows: int = MAX_ROWS, key: str | None = None,
+    extra: dict | None = None,
 ) -> tuple[list[dict], int]:
-    """한 페이지. 초당 허용량 초과·timeout·5xx는 지수 백오프로 최대 MAX_ATTEMPTS회."""
+    """한 페이지. 초당 허용량 초과·timeout·5xx는 지수 백오프로 최대 MAX_ATTEMPTS회. extra: 필지 조건(platGbCd·bun·ji)."""
     params = {
+        **(extra or {}),
         "serviceKey": key or api_key(),  # Decoding 키를 params로 → requests가 한 번만 인코딩
         "sigunguCd": sigungu_cd,
         "bjdongCd": bjdong_cd,
@@ -236,12 +238,13 @@ def fetch_dong(
     concurrency: int = DEFAULT_CONCURRENCY,
     progress: ProgressFn | None = None,
     key: str | None = None,
+    extra: dict | None = None,
 ) -> DongResult:
-    """법정동 하나의 표제부 전체. 일일 허용량 초과면 BuildingApiQuotaError를 그대로 올린다."""
+    """법정동 하나의 표제부 전체(extra를 주면 그 필지만). 일일 허용량 초과면 BuildingApiQuotaError를 그대로 올린다."""
     t0 = time.perf_counter()
     session = session or requests.Session()
     key = key or api_key()
-    first, total = fetch_page(session, sigungu_cd, bjdong_cd, 1, MAX_ROWS, key)
+    first, total = fetch_page(session, sigungu_cd, bjdong_cd, 1, MAX_ROWS, key, extra)
     pages = max(1, math.ceil(total / MAX_ROWS))
     calls, done = 1, 1
     if progress:
@@ -250,7 +253,7 @@ def fetch_dong(
     if pages > 1:
         with ThreadPoolExecutor(max_workers=max(1, concurrency)) as ex:
             # 일꾼 스레드에도 지금 사용자(사용량 주체)를 넘긴다
-            futures = {ex.submit(contextvars.copy_context().run, fetch_page, session, sigungu_cd, bjdong_cd, p, MAX_ROWS, key): p
+            futures = {ex.submit(contextvars.copy_context().run, fetch_page, session, sigungu_cd, bjdong_cd, p, MAX_ROWS, key, extra): p
                        for p in range(2, pages + 1)}
             results: dict[int, list[dict]] = {}
             try:
@@ -283,6 +286,16 @@ def fetch_dong(
         warnings.append(f"totalCount {total}건과 받은 건수 {len(unique)}건이 다릅니다(조회 중 대장 갱신 가능)")
     df, missing = to_dataframe(unique)
     return DongResult(df, total, calls, time.perf_counter() - t0, missing, warnings)
+
+
+def lot_params(plat_gb: str, bun: int, ji: int) -> dict:
+    """필지 하나로 좁히는 조회 조건(대장 응답의 platGbCd·bun·ji와 같은 모양: 본번·부번 4자리)."""
+    return {"platGbCd": plat_gb, "bun": f"{bun:04d}", "ji": f"{ji:04d}"}
+
+
+def fetch_lot(sigungu_cd: str, bjdong_cd: str, plat_gb: str, bun: int, ji: int, **kwargs) -> DongResult:
+    """필지 하나의 표제부(그 필지의 모든 동). 일반인용 '내 건물 확인하기'."""
+    return fetch_dong(sigungu_cd, bjdong_cd, extra=lot_params(plat_gb, bun, ji), **kwargs)
 
 
 def estimate_calls(

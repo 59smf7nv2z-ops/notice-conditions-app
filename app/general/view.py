@@ -1,11 +1,13 @@
 """일반인용: 경로 1 '내 건물 확인하기' / 경로 2 '내 지역 지원 사업 보기'. 기본 위젯만 쓴다.
 
-상태는 general.* 키(app/state.py 계약). 경로 화면은 Phase 3·4에서 붙인다.
+상태는 general.* 키(app/state.py 계약). 경로 1은 my_building.py, 경로 2는 Phase 4에서 붙인다.
 """
 
 from __future__ import annotations
 
 import streamlit as st
+
+from app.general import my_building
 
 STEP = "general.step"  # None(경로 고르기) | 'my_building' | 'support'
 
@@ -25,4 +27,7 @@ def render() -> None:
         b.caption("시·도와 시·군·구를 고르면 올해 지원 사업 공고를 찾습니다.")
         return
     st.button("← 일반인용 처음", key="g-back", on_click=_go, args=(None,))
-    st.info("준비 중인 화면입니다.")
+    if step == "my_building":
+        my_building.render()
+    else:
+        st.info("준비 중인 화면입니다.")

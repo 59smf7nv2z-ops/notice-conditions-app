@@ -61,3 +61,35 @@ def test_member_saved_works_lists_templates_and_routes(fakes, member):  # noqa: 
     ss = at.session_state
     assert not at.exception and (ss["shared.mode"], ss["stage"], ss["screen"]) == ("work", "work", "letters")
     assert any("지역(구·군)을 고르세요" in i.value for i in at.info)  # 지역을 아직 안 골랐으면 처음 화면으로 안내
+
+
+def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  # noqa: F811
+    """경로 1: 지번 입력 → 필지 대장(테스트 대장) → 법정·조례 기준 결과 → '이 지역 지원 사업 바로 보기'(지역·주소 넘김)."""
+    from core import building_api
+    from tests.test_general_core import _ledger, _row
+
+    calls = []
+    monkeypatch.setattr(building_api, "fetch_dong", lambda s, b, extra=None, **k: calls.append(extra) or _ledger([_row("p1", "0012", "0003")]))
+    at = started(GUEST)
+    at.button(key="hub-general").click().run()
+    at.button(key="g-path-building").click().run()
+    at.text_input(key="g-addr").input("서울 종로구 청운동 12-3").run()
+    at.button(key="g-addr-go").click().run()
+    assert not at.exception and calls == [{"platGbCd": "0", "bun": "0012", "ji": "0003"}]
+    assert any("결과: 해당 가능" in m.value for m in at.markdown) and any("지자체 심사" in i.value for i in at.info)
+    assert at.session_state["shared.region"] == {"sigungu_cd": "11110"}
+    at.button(key="g-to-support").click().run()
+    assert at.session_state["general.step"] == "support" and at.session_state["shared.address"]["bun"] == 12
+
+
+def test_my_building_explains_bad_address(fakes):  # noqa: F811
+    at = started(GUEST)
+    at.session_state["shared.mode"] = "general"
+    at.session_state["general.step"] = "my_building"
+    at.run()
+    at.text_input(key="g-addr").input("대흥동 10").run()
+    at.button(key="g-addr-go").click().run()
+    assert not at.exception and any("여러 곳" in e.value for e in at.error)
+    at.text_input(key="g-addr").input("서울 종로구 자하문로 1").run()  # 도로명, 네이버 지도 키 없음(테스트)
+    at.button(key="g-addr-go").click().run()
+    assert any("네이버 지도 키" in e.value for e in at.error) and "general.check" not in at.session_state

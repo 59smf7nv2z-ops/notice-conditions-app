@@ -109,7 +109,7 @@ def test_parallel_registry_pages_are_counted(monkeypatch):
     usage.set_subject("account:9")
     calls = []
 
-    def fake_page(session, sgg, bjd, page, rows=100, key=None):
+    def fake_page(session, sgg, bjd, page, rows=100, key=None, extra=None):
         usage.record("building_api")
         calls.append(page)
         return ([], 250) if page == 1 else ([], 250)
