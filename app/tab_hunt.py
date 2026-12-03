@@ -32,8 +32,11 @@ def _hunts() -> dict:
     return st.session_state.setdefault("hunts", {})  # sigunguCd → HuntResult
 
 
-def _cache() -> dict:
-    return st.session_state.setdefault("extracted", {})  # 주소 → SourceResult (같은 글 LLM 재호출 방지)
+def _cache(sgg: str, year: int) -> dict:
+    """주소 → SourceResult(같은 글 LLM 재호출 방지). 실제 LLM 결과는 지자체 공용 DB 캐시, 샘플 결과는 이 세션에만."""
+    if factory.status("extract").is_mock:
+        return st.session_state.setdefault("extracted", {})
+    return st.session_state.setdefault("extract_caches", {}).setdefault((sgg, year), nh.ExtractCache(sgg, year))
 
 
 def _set_draft(sgg: str, a: nh.AutoExtract, provider_name: str) -> str:
@@ -75,7 +78,7 @@ def search(sgg: str, label: str, eval_date: date, has_ordinance: bool, refresh: 
         provider = None  # 올린 공고문에서 뽑은 조건이 있으면 검색만 한다(덮어쓰지 않음)
     with st.spinner(f"{label} 공고 찾는 중" + ("" if provider is None else " · 찾으면 바로 조건 추출")):
         try:
-            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache(), refresh=refresh,
+            res = nh.hunt(sgg, label, eval_date, has_ordinance, auto_provider=provider, cache=_cache(sgg, eval_date.year), refresh=refresh,
                           known=account.own_notices(), skip_reviewed=skip_reviewed)
         except nh.HunterError as e:
             res = nh.HuntResult("none", message=str(e))
@@ -236,7 +239,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
         st.warning(f"한 번에 {MAX_PICK}건까지 추출합니다. 앞의 {MAX_PICK}건만 씁니다.")
         picked = picked[:MAX_PICK]
     stt = factory.status("extract")
-    new = [c for c in picked if c.url not in _cache()]
+    new = [c for c in picked if c.url not in _cache(sgg, eval_date.year)]
     cost = "샘플 결과(외부 전송 없음)" if stt.is_mock else (f"{stt.label}로 본문 {len(new)}건 전송" if new else "이미 추출한 글")
     if llm_notice.button(f"고른 글 {len(picked)}건에서 조건 뽑아 합치기 · {cost}", key=f"{prefix}-extract", mock=stt.is_mock,
                          ratio=(3, 2), type="primary"):
@@ -248,7 +251,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
         provider = factory.get_provider("extract")
         with st.spinner("본문 가져와 추출하는 중"):
             try:
-                a2 = nh.extract_sources(picked, provider, sgg, max_sources=len(picked), max_tries=len(picked), cache=_cache())
+                a2 = nh.extract_sources(picked, provider, sgg, max_sources=len(picked), max_tries=len(picked), cache=_cache(sgg, eval_date.year))
             except LLMError as e:
                 st.error(str(e))
                 return

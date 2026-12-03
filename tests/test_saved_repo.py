@@ -90,9 +90,8 @@ def test_account_delete_cascades(two):
     saved.save_template(a, "letter", "틀", "본문")
     with db.connect() as conn:
         conn.execute("DELETE FROM accounts WHERE id = ?", (a,))
-        counts = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                  for t in ("saved_notices", "saved_building_lists", "templates", "consents")]
-    assert counts == [0, 0, 0, 2]  # 남은 동의 2건은 bob1 것
+        counts = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("saved_works", "consents")]
+    assert counts == [0, 2]  # 남은 동의 2건은 bob1 것
 
 
 def test_legacy_file_on_disk_still_readable(two):
@@ -100,10 +99,55 @@ def test_legacy_file_on_disk_still_readable(two):
     a, _ = two
     nid = saved.save_notice(a, notice(), ("옛.pdf", b"old"))
     with db.connect() as conn:
-        (rel,) = conn.execute("SELECT file_path FROM saved_notices WHERE id = ?", (nid,)).fetchone()
+        (rel,) = conn.execute("SELECT file_path FROM saved_works WHERE id = ?", (nid,)).fetchone()
         conn.execute("DELETE FROM saved_files WHERE path = ?", (rel,))
     (db.data_dir() / rel).parent.mkdir(parents=True, exist_ok=True)
     (db.data_dir() / rel).write_bytes(b"old")
     assert saved.notice_file(a, nid) == ("옛.pdf", b"old")
     saved.delete_notice(a, nid)
     assert not (db.data_dir() / rel).exists()
+
+
+def test_list_works_gathers_every_kind(two):
+    """공고·건물 목록·틀이 saved_works 한 표에 모이고, 다른 종류의 id로는 지워지지 않는다."""
+    a, b = two
+    nid = saved.save_notice(a, notice(), ("공고.pdf", b"x"))
+    lid = saved.save_building_list(a, "11110", "청운동", "notice", "n1", ["10100"], ["p1"])
+    tid = saved.save_template(a, "report", "월간", "구조")
+    works = saved.list_works(a)
+    assert {(w.kind, w.mode) for w in works} == {("notice", "work"), ("list", "work"), ("report_template", "work")}
+    assert next(w for w in works if w.kind == "list").payload["pks"] == ["p1"]
+    assert saved.list_works(a, mode="general") == [] and saved.list_works(b) == []
+    saved.delete_template(a, nid)  # 공고 id를 틀 지우기로 넘겨도 지우지 않는다
+    saved.delete_notice(a, lid)
+    assert len(saved.list_works(a)) == 3
+    saved.delete_work(b, tid)  # 다른 계정
+    saved.delete_work(a, tid)
+    assert {w.kind for w in saved.list_works(a)} == {"notice", "list"}
+
+
+def test_migration_moves_legacy_tables(two):
+    """003: 옛 세 표의 행을 saved_works로 옮기고 옛 표를 지운다."""
+    from core.store.db import MIGRATIONS
+
+    a, _ = two
+    with db.connect() as conn:
+        conn.executescript((MIGRATIONS / "001_init.sql").read_text(encoding="utf-8"))  # 옛 표 다시 만들기
+        conn.execute("INSERT INTO saved_notices (account_id, sigungu_cd, title, notice_json, file_name, file_path, file_sha256, "
+                     "created_at, updated_at) VALUES (?, '11110', '옛 공고', ?, 'a.pdf', 'files/1/x.pdf', 'x', '2026-01-01', '2026-01-02')",
+                     (a, notice().model_dump_json()))
+        conn.execute("INSERT INTO saved_building_lists (account_id, sigungu_cd, label, basis, notice_id, bjdong_cds_json, pks_json, "
+                     "created_at, updated_at) VALUES (?, '11110', '옛 목록', 'ordinance', NULL, '[\"10100\"]', '[\"p9\"]', '2026-01-01', '2026-01-03')",
+                     (a,))
+        conn.execute("INSERT INTO templates (account_id, kind, name, body, meta_json, created_at, updated_at) "
+                     "VALUES (?, 'letter', '옛 틀', '본문 \"따옴표\"', '{\"method\": \"SMS\"}', '2026-01-01', '2026-01-04')", (a,))
+        conn.execute("DELETE FROM schema_version WHERE version = 3")
+    assert db.migrate() == 3
+    (n,) = saved.list_notices(a)
+    assert (n.title, n.file_name, n.notice.min_years) == ("옛 공고", "a.pdf", 30)
+    (lst,) = saved.list_building_lists(a)
+    assert (lst.label, lst.basis, lst.notice_id, lst.bjdong_cds, lst.pks) == ("옛 목록", "ordinance", None, ["10100"], ["p9"])
+    (t,) = saved.list_templates(a, "letter")
+    assert (t.name, t.body, t.meta, t.updated_at) == ("옛 틀", '본문 "따옴표"', {"method": "SMS"}, "2026-01-04")
+    with db.connect() as conn, pytest.raises(db.Error):
+        conn.execute("SELECT 1 FROM saved_notices")

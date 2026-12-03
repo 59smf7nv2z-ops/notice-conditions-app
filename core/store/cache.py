@@ -1,7 +1,8 @@
 """외부 API 결과 캐시(api_cache 표). 다시 조회(refresh)할 때까지 쓰고, 갱신이 실패하면 예전 값을 지우지 않는다.
 
 - 'bldg_title': 건축물대장 표제부, 법정동 하나 단위('{시군구}:{법정동}'). 소유자 정보는 원래 조회하지 않는다.
-- 'hunt': 공고 검색 후보 목록('{시군구}:{연도}'), notice_hunter.hunt가 쓴다.
+- 'hunt': 공고 검색 후보 목록('{시군구}:{연도}'), notice_hunter.hunt가 쓴다. notice_hunter.CACHE_DAYS(7일)가 지나면 다시 찾는다.
+- 'notice_extract': 글별 LLM 추출 결과('{시군구}:{연도}:{글 주소}'), notice_hunter.ExtractCache. 계정·게스트가 함께 쓴다.
 - 지오코딩 결과는 여기에 넣지 않는다(지도 API 약관 → 세션·단기 캐시만).
 """
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+from datetime import datetime, timezone
 
 import pandas as pd
 
@@ -16,10 +18,14 @@ from core import building_api
 from core.store import db
 
 
-def get(namespace: str, key: str) -> tuple[str, str] | None:
-    """(payload, fetched_at) 또는 None."""
+def get(namespace: str, key: str, max_age_days: float | None = None) -> tuple[str, str] | None:
+    """(payload, fetched_at) 또는 None. max_age_days보다 오래된 값은 없는 것으로 본다(행은 다음 put이 덮는다)."""
     with db.connect() as conn:
         r = conn.execute("SELECT payload, fetched_at FROM api_cache WHERE namespace = ? AND cache_key = ?", (namespace, key)).fetchone()
+    if r and max_age_days is not None:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(r["fetched_at"])
+        if age.total_seconds() > max_age_days * 86400:
+            return None
     return (r["payload"], r["fetched_at"]) if r else None
 
 

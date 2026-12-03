@@ -271,6 +271,8 @@ SHARED_HOSTS = ("opengov.", "news.seoul.go.kr", "elis.go.kr", "law.go.kr", "moli
 LOCAL_GOV_HOST_RE = re.compile(r"\.go\.kr$|\.(seoul|busan|daegu|incheon|gwangju|daejeon|ulsan)\.kr$")
 FILE_URL_RE = re.compile(r"filedown|fileDownload|download\.|FileDown|DWN\.jsp", re.I)
 AUTO_MIN_SCORE = 5  # 자동 추출 기준: 올해 글(또는 작년 관공서 공고) 이상
+CACHE_DAYS = 7  # 공고 검색·추출 결과를 지자체 공용으로 쓰는 기간(지나면 다시 찾는다. '다시 검색'은 언제든)
+SHARED_STATUSES = ("used", "other_type", "region_mismatch")  # LLM이 읽은 결과만 공용 저장(연결 실패 등은 다시 시도)
 AUTO_MAX_SOURCES = 3  # 자동으로 합치는 글 수(글마다 LLM 1회)
 
 
@@ -726,6 +728,58 @@ class AutoExtract:
         return [r.classify.usage for r in self.sources if r.classify is not None]
 
 
+def source_to_json(r: SourceResult) -> str:
+    """공용 캐시에 넣을 모양. 토큰 사용량은 빼고(다시 셀 비용이 아니므로) 모델 이름만 남긴다."""
+    c, e = r.classify, r.extract
+    return json.dumps({
+        "candidate": asdict(r.candidate), "page": asdict(r.page) if r.page else None, "status": r.status, "reason": r.reason,
+        "classify": c and {"business_type": c.business_type.value, "evidence": c.evidence, "confidence": c.confidence,
+                           "has_repair_section": c.has_repair_section, "provider": c.usage.provider, "model": c.usage.model},
+        "extract": e and {"notice": e.notice.model_dump(mode="json"), "issues": e.issues},
+    }, ensure_ascii=False)
+
+
+def source_from_json(raw: str) -> SourceResult:
+    from core.conditions import BusinessType
+    from core.llm.base import Usage
+    from core.llm.extractor import ClassifyResult, ExtractResult
+
+    d = json.loads(raw)
+    c, e, p = d["classify"], d["extract"], d["page"]
+    return SourceResult(
+        candidate=Candidate(**d["candidate"]),
+        page=p and PageContent(p["url"], p["text"], [tuple(a) for a in p["attachments"]]),
+        classify=c and ClassifyResult(BusinessType(c["business_type"]), c["evidence"], c["confidence"], c["has_repair_section"],
+                                      Usage(c["provider"], c["model"], note="저장된 추출 결과(LLM을 다시 부르지 않음)")),
+        extract=e and ExtractResult(NoticeConditions.model_validate(e["notice"]), e["issues"]),
+        status=d["status"], reason=d["reason"],
+    )
+
+
+class ExtractCache(dict):
+    """extract_sources의 cache: 이 세션 dict + api_cache 'notice_extract'(시군구·연도·글 주소, CACHE_DAYS일).
+
+    같은 지자체 공고를 다른 계정·게스트·일반인용이 다시 고르면 LLM을 부르지 않는다. 샘플 모드 결과는 넣지 말 것(화면이 plain dict를 넘긴다).
+    """
+
+    def __init__(self, sigungu_cd: str, year: int):
+        super().__init__()
+        self.prefix = f"{sigungu_cd}:{year}:"
+
+    def __contains__(self, url) -> bool:
+        if dict.__contains__(self, url):
+            return True
+        hit = api_cache.get("notice_extract", self.prefix + url, max_age_days=CACHE_DAYS)
+        if hit:
+            dict.__setitem__(self, url, source_from_json(hit[0]))
+        return bool(hit)
+
+    def __setitem__(self, url, r: SourceResult) -> None:
+        dict.__setitem__(self, url, r)
+        if r.status in SHARED_STATUSES:
+            api_cache.put("notice_extract", self.prefix + url, source_to_json(r))
+
+
 def auto_pick(cands: list[Candidate]) -> list[Candidate]:
     """자동 추출에 쓸 글: 점수 기준 이상, 첨부파일 바로가기 제외, 점수순."""
     return [c for c in cands if c.score >= AUTO_MIN_SCORE and not is_file_link(c)]
@@ -796,7 +850,7 @@ def extract_sources(
 ) -> AutoExtract:
     """글 여러 개를 차례로 추출해(최대 max_sources건 성공, max_tries건 시도) 합친다.
 
-    cache: {주소: SourceResult}. 같은 글을 다시 고르면 LLM을 다시 부르지 않는다(세션 한정).
+    cache: {주소: SourceResult}(ExtractCache면 지자체 공용). 같은 글을 다시 고르면 LLM을 다시 부르지 않는다.
     """
     from core import notice_merge
 
@@ -859,7 +913,7 @@ def hunt(
 
     region_name은 화면 표시용. 검색어는 시군구코드로 만든다(search_target).
     검색 후보는 지역·연도별로 저장해 두고 refresh(다시 검색) 때만 새로 찾는다. 출처 하나라도 실패한 결과는 저장하지 않는다.
-    cache는 글별 LLM 추출 결과(세션 dict)다.
+    cache는 글별 LLM 추출 결과(extract_sources 참고)다.
     """
     pool = list(known or []) + load_notices()  # known: 계정·세션 공고
     reviewed = [] if skip_reviewed else [n for n in notices_for(sigungu_cd, pool) if n.reviewed and n.period_status(today)[0] != "CLOSED"]
@@ -867,7 +921,7 @@ def hunt(
         return HuntResult("reviewed", notices=reviewed, message=f"검수된 공고 {len(reviewed)}건이 있습니다.")
     region = sigungu_cd if re.fullmatch(r"\d{5}", sigungu_cd or "") else region_name
     key, saved, diagnostics = f"{region}:{today.year}", "", []
-    hit = None if refresh else api_cache.get("hunt", key)
+    hit = None if refresh else api_cache.get("hunt", key, max_age_days=CACHE_DAYS)
     if hit:
         d = json.loads(hit[0])
         cands, calls, note, n_bojo, widened = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"], d.get("widened", False)

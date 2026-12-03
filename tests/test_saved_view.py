@@ -79,7 +79,7 @@ def test_guest_save_is_session_only(fakes):
     from core.store import db
 
     with db.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM saved_notices").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM saved_works").fetchone()[0] == 0
 
 
 def test_other_account_rows_are_not_shown(fakes, member):

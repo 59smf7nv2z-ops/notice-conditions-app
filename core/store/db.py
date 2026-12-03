@@ -4,12 +4,14 @@
 - SQLite: 연결은 쓸 때마다 짧게 열고 닫는다(Streamlit은 세션마다 다른 스레드). WAL + busy_timeout으로 동시 쓰기를 기다린다.
 - PostgreSQL: 스레드마다 연결 하나를 다시 쓴다(원격 접속이 느려서). 호출하는 쪽 SQL은 그대로(? 자리표시, row["열"]),
   여기서 %s로 바꾸고 DDL의 INTEGER PRIMARY KEY → IDENTITY, BLOB → BYTEA로 바꾼다. 접속 주소는 오류 문구·로그에 싣지 않는다.
-- 마이그레이션: migrations/NNN_*.sql을 번호 순서로 한 번씩. SQL은 IF NOT EXISTS로 써서 두 프로세스가 동시에 켜져도 안전하다.
+- 마이그레이션: migrations/NNN_*.sql(또는 데이터를 옮기는 NNN_*.py의 run(conn))을 번호 순서로 한 번씩.
+  SQL은 IF NOT EXISTS로 써서 두 프로세스가 동시에 켜져도 안전하다.
 - 두 DB 모두 되는 문법만 쓴다: INSERT … RETURNING id(lastrowid 대신), ON CONFLICT … DO NOTHING/UPDATE, 갱신식의 표 이름 한정.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import sqlite3
@@ -172,12 +174,18 @@ def migrate(path: Path | None = None) -> int:
     with connect(path) as conn:
         conn.executescript("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL PRIMARY KEY, applied_at TEXT NOT NULL)")
         done = {r[0] for r in conn.execute("SELECT version FROM schema_version")}
-    for f in sorted(MIGRATIONS.glob("[0-9][0-9][0-9]_*.sql")):
+    for f in sorted(p for p in MIGRATIONS.glob("[0-9][0-9][0-9]_*") if p.suffix in (".sql", ".py")):
         v = int(f.name[:3])
         if v in done:
             continue
         with connect(path) as conn:
-            conn.executescript(f.read_text(encoding="utf-8"))
+            if f.suffix == ".py":  # 데이터를 옮기는 마이그레이션: run(conn)
+                spec = importlib.util.spec_from_file_location(f"_migration_{v}", f)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                mod.run(conn)
+            else:
+                conn.executescript(f.read_text(encoding="utf-8"))
             conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (?, ?) ON CONFLICT (version) DO NOTHING", (v, now()))
     with connect(path) as conn:
         return conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0]

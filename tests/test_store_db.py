@@ -7,12 +7,12 @@ import pytest
 
 from core.store import db
 
-TABLES = {"accounts", "consents", "guests", "usage_daily", "api_cache", "saved_notices", "saved_building_lists", "templates", "saved_files"}
+TABLES = {"accounts", "consents", "guests", "usage_daily", "api_cache", "saved_works", "saved_files"}
 
 
 def test_migrate_creates_tables_and_is_idempotent():
-    assert db.migrate() == 2
-    assert db.migrate() == 2
+    assert db.migrate() == 3
+    assert db.migrate() == 3
     with db.connect() as conn:  # SQLite·PostgreSQL 모두 되는 확인(표가 없으면 오류)
         for t in TABLES:
             conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchall()
