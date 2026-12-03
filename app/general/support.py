@@ -2,7 +2,7 @@
 
 검색·추출은 실무용과 같은 core.notice_hunter(동명 지자체 교차 검증·광역 확장·전년도 참고용·지자체 공용 캐시)를 부른다.
 실무용 상태(draft·region 등)는 건드리지 않는다. 세션 키: general.hunts({시군구: HuntResult}), general.notice({sgg, notice, sources}),
-general.support_check(결과). 정적 지자체 연락처는 아직 비워 둔다(사용자 결정 2026-12-03).
+general.support_check(결과), general.autosearch(경로 1에서 넘어온 지역: 열자마자 검색). 정적 지자체 연락처는 아직 비워 둔다(사용자 결정 2026-12-03).
 """
 
 from __future__ import annotations
@@ -14,21 +14,21 @@ import streamlit as st
 from app import llm_notice
 from app.general import my_building, result
 from app.shared import conditions_panel
-from app.tab_hunt import MAX_PICK, SHOW_FIRST, cand_row
+from app.tab_hunt import MAX_PICK, SHOW_FIRST, cand_row, diagnostics
 from core import notice_hunter as nh
 from core import ordinances, regions
 from core.llm import factory
 from core.llm.base import LLMError
 from core.store import usage
 
-HUNTS, NOTICE, CHECK = "general.hunts", "general.notice", "general.support_check"
+HUNTS, NOTICE, CHECK, AUTO = "general.hunts", "general.notice", "general.support_check", "general.autosearch"
 
 
-def _region() -> str | None:
-    """시·도 → 시·군·구 기본 선택 상자. 앞 경로에서 넘어온 지역(shared.region)을 미리 고른다."""
+def _region(force: bool = False) -> str | None:
+    """시·도 → 시·군·구 기본 선택 상자. 앞 경로에서 넘어온 지역(shared.region)을 미리 고른다. force: 사용자가 고른 값보다 앞선다."""
     ss = st.session_state
     pre = (ss.get("shared.region") or {}).get("sigungu_cd")
-    if pre and ss.get("g-sgg") != pre and ss.get("g-region-from") != pre:  # 넘어온 지역은 한 번만 채운다(그 뒤엔 사용자가 고른 값)
+    if pre and ss.get("g-sgg") != pre and (force or ss.get("g-region-from") != pre):  # 넘어온 지역은 한 번만 채운다(그 뒤엔 사용자가 고른 값)
         loc = regions.locate(pre)
         if loc:
             ss["g-sido"], ss["g-sgg"], ss["g-region-from"] = loc[0], pre, pre
@@ -128,11 +128,15 @@ def _pick_and_extract(sgg: str, res: nh.HuntResult) -> None:
 def render() -> None:
     ss = st.session_state
     st.subheader("내 지역 지원 사업 보기")
-    sgg = _region()
+    auto = ss.pop(AUTO, None)  # 경로 1 '이 지역 지원 사업 바로 보기': 그 지역 검색 결과(G2-2)로 바로 간다
+    sgg = _region(force=auto is not None)
     if not sgg:
         return
     label = regions.name_of(sgg) or sgg
     res = ss.get(HUNTS, {}).get(sgg)
+    if res is None and auto == sgg:
+        _search(sgg, label)
+        res = ss[HUNTS][sgg]
     a, b = st.columns([1, 2], vertical_alignment="center")
     if a.button("다시 검색" if res else "지원 사업 찾기", key="g-search", type="secondary" if res else "primary",
                 icon=":material/search:", use_container_width=True):
@@ -142,6 +146,7 @@ def render() -> None:
     st.caption("검색 출처: " + " · ".join(nh.SOURCES))
     if res is None:
         return
+    diagnostics(res)
     if res.stage == "reviewed" and res.notices:  # 검수된 공고가 이미 있다
         n = st.radio("공고", res.notices, key=f"g-reviewed-{sgg}", format_func=lambda x: x.program_name or x.notice_id)
         if (ss.get(NOTICE) or {}).get("pick") != f"{sgg}:{n.notice_id}":

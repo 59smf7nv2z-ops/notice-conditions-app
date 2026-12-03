@@ -113,3 +113,58 @@ def test_region_and_address_survive_mode_switch(fakes):  # noqa: F811
     at.session_state["general.step"] = "support"
     at.run()
     assert at.selectbox(key="g-sgg").value == "11110"
+
+
+def test_building_result_jumps_to_region_search_results(fakes, monkeypatch):  # noqa: F811
+    """G1-2 '이 지역 지원 사업 바로 보기' → 지역을 이어 받아 바로 검색 결과(G2-2). 같은 지역은 다시 찾지 않는다."""
+    calls = []
+    monkeypatch.setattr(nh, "hunt", lambda *a, **k: calls.append(a[0]) or nh.HuntResult("search", candidates=[CAND], message="검색 후보 1건."))
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.session_state["account"] = GUEST
+    at.session_state["shared.mode"] = "general"
+    at.session_state["general.step"] = "my_building"
+    at.run()
+    at.text_input(key="general.check-addr").input("종로구 청운동 1").run()
+    at.button(key="general.check-go").click().run()
+    at.button(key="g-to-support").click().run()
+    assert not at.exception and calls == ["11110"] and at.selectbox(key="g-sgg").value == "11110"
+    assert any(c.key.startswith("g-cand-11110") for c in at.checkbox)
+    at.run()
+    assert calls == ["11110"] and "general.autosearch" not in at.session_state
+
+
+def test_search_results_are_a_checkable_list(fakes, monkeypatch):  # noqa: F811
+    """검색 결과는 표가 아니라 목록: 제목 링크·구분·출처·배지, 관련도 숫자 없음. 공식 사이트 신청 안내는 '추천'으로 미리 체크."""
+    cands = [nh.Candidate("소규모 노후건축물 안전점검 [2026]", f"{nh.BOJO}/bojo.do?x=1", "www.bojo.go.kr", "2026-06-10", "bojo",
+                          snippet="사용승인 30년 이상 연면적 660m2 이하", score=6, year=2026, body="x"),
+             nh.Candidate("종로구 노후 건축물 안전점검 신청 안내", "https://www.jongno.go.kr/n/1", "www.jongno.go.kr", "", "web",
+                          score=9, year=2026),
+             nh.Candidate("2025 노후 건축물 점검 소식", "https://news.example.com/a", "news.example.com", "2025-03-01", "news",
+                          score=4, year=2025),
+             nh.Candidate("서울 소규모 노후건축물 안전점검", "https://news.example.com/b", "news.example.com", "2026-03-01", "news",
+                          score=5, year=2026, scope="sido")]
+    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("search", candidates=cands, message="검색 후보 4건."))
+    at = support(GUEST)
+    at.button(key="g-search").click().run()
+    assert not at.exception and not at.dataframe
+    text = " ".join(m.value for m in at.markdown)
+    assert "소규모 노후건축물 안전점검 \\[2026\\]" in text and ":violet-badge[보조사업]" in text and "관련도" not in text
+    assert "추천 · 공식 사이트 신청 안내" in text and text.count("전년도 참고용") == 1 and text.count("시·도 단위") == 1
+    captions = " ".join(c.value for c in at.caption)
+    assert all(s in captions for s in nh.SOURCES) and "보조금24" not in captions
+    assert next(c for c in at.checkbox if "종로구 노후 건축물" in c.label).value is True
+    assert any(b.label.startswith("고른 글 1건에서 조건 확인하기") for b in at.button)
+    next(c for c in at.checkbox if "[2026]" in c.label).check().run()
+    assert any(b.label.startswith("고른 글 2건에서 조건 확인하기") for b in at.button)
+
+
+def test_reviewed_notice_shows_its_conditions(fakes, monkeypatch):  # noqa: F811
+    """검수된 공고가 있으면 검색 대신 그 공고를 고르고, 판정 조건이 한 줄로 보인다."""
+    n = NoticeConditions(notice_id="gj", program_name="소규모노후건축물안전점검지원 (종로)", sigungu_codes=["11110"],
+                         business_type=BusinessType.APPLY_INSPECTION, reviewed=True, min_years=40, max_area=200.0, area_bound="LT",
+                         use_filter=["주택"])
+    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("reviewed", notices=[n], message="검수된 공고 1건이 있습니다."))
+    at = support(GUEST)
+    at.button(key="g-search").click().run()
+    assert not at.exception and at.session_state["general.notice"]["notice"].notice_id == "gj"
+    assert any("사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택" in m.value for m in at.markdown)

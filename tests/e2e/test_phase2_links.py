@@ -9,7 +9,7 @@ from playwright.sync_api import Page, expect
 
 from core import notice_hunter as nh
 from core.store import cache
-from tests.e2e.helpers import WAIT, pick_region, server_db, start_guest
+from tests.e2e.helpers import WAIT, general_search, server_db, start_guest
 
 pytestmark = pytest.mark.e2e
 
@@ -27,9 +27,7 @@ def test_all_external_links_open_new_tab(app_server, page: Page, monkeypatch):
     cache.put("hunt", f"11440:{year}", json.dumps({"cands": [asdict(c) for c in cands], "bojo": 0}, ensure_ascii=False))
 
     start_guest(page, url)
-    pick_region(page, "서울특별시", "마포구")
-    page.get_by_role("button", name="공고·조례 검색").click()
-    page.get_by_text("공고 검색 결과 · 여러 글을 골라 조건 합치기").click(timeout=WAIT)
+    general_search(page, "서울특별시", "마포구")  # 웹 공고 검색은 일반인용 경로 2에만 있다(검색 결과는 펼쳐져 있다)
     expect(page.get_by_role("link", name=cands[0].title)).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("전년도 참고용")).to_be_visible()
 

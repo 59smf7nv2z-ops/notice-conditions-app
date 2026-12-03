@@ -16,7 +16,7 @@ from core.conditions import BUSINESS_TYPE_LABEL, Contact, NoticeConditions
 from core.llm import extractor, factory
 from core.llm.base import LLMError, usage_summary
 from core.llm.preprocess import ACCEPTED, UploadedFile, to_parts
-from app import account, llm_notice, sidebar, wheel_picker
+from app import account, llm_notice, region_picker, sidebar, wheel_picker
 from core.store import saved
 
 BOUND = {"LE": "이하", "LT": "미만"}
@@ -265,7 +265,8 @@ def editor(draft: dict) -> None:
             st.rerun()
         st.session_state.pop("draft", None)
         st.session_state["reviewed"] = {"notice": final, "origin": origin}  # 처음 화면: 검수 끝 → '후보 건물 찾기' 열림
-        msg = sidebar.apply_region(final.sigungu_codes, final.local_gov or "")
+        cur = region_picker.current().sigungu_cd  # 대상 지역에서 이미 고른 공고 지역·읍·면·동은 그대로 둔다
+        msg = "" if cur in final.sigungu_codes else sidebar.apply_region(final.sigungu_codes, final.local_gov or "")
         st.session_state["pending_notice"] = (list(final.sigungu_codes), final.notice_id)  # 작업 화면에서 이 공고로 판정
         (st.success if account.is_member() else st.warning)(
             f"검수 완료로 저장했습니다({final.notice_id} · {date.today().isoformat()}). {where} {msg}")

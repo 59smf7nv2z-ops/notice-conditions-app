@@ -90,20 +90,3 @@ def test_prev_year(year, badge):
 def test_sources_constant_has_no_gov24():
     assert nh.SOURCES == ("네이버 검색 API(웹문서·뉴스)", "보조금통합포털 지방보조사업")
     assert not any("보조금24" in s for s in nh.SOURCES)
-
-
-def test_list_shows_badges(monkeypatch):
-    from tests.test_app_smoke import fakes, open_home  # noqa: F401
-    cands = [nh.Candidate("2025년 종로구 노후 건축물 안전점검 신청", "https://www.jongno.go.kr/a", "www.jongno.go.kr", "2025-03-01", "web",
-                          score=6, year=2025),
-             nh.Candidate("서울 소규모 노후건축물 안전점검", "https://news.example.com/b", "news.example.com", "2026-03-01", "news",
-                          score=5, year=2026, scope="sido")]
-    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("search", candidates=cands, message="검색 후보 2건."))
-    at = open_home()
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 9}
-    at.run()
-    at.button(key="home-search").click().run()
-    text = " ".join(m.value for m in at.markdown)
-    assert text.count("전년도 참고용") == 1 and text.count("시·도 단위") == 1
-    captions = " ".join(c.value for c in at.caption)
-    assert all(s in captions for s in nh.SOURCES) and "보조금24" not in captions

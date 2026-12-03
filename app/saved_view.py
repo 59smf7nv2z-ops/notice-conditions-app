@@ -1,7 +1,7 @@
 """저장된 작업(회원 전용, 위쪽 전환의 '저장된 작업'): saved_works 한 표의 내역을 모아 보인다.
 
 공고·건물 목록은 시·도 › 시·군·구로 묶고, 안내문·보고서 틀은 따로 묶는다. 불러오면 그 종류의 화면(실무용)으로 간다.
-공고: 불러오기(바로 작업 화면) · 다시 검색(새 공고 찾기) · 공고 파일 내려받기 · 조건 편집 · 삭제.
+공고: 불러오기(바로 작업 화면) · 공고 파일 내려받기 · 조건 편집 · 삭제.
 모든 동작은 core/store/saved의 account_id 조건을 거친다(다른 계정의 행 id를 넘겨도 아무 일도 일어나지 않는다).
 """
 
@@ -13,8 +13,8 @@ from datetime import date
 
 import streamlit as st
 
-from app import account, region_picker, state, tab_hunt, tab_upload
-from core import ordinances, regions
+from app import account, state, tab_upload
+from core import regions
 from core.store import saved
 from core.targets import SMS
 
@@ -26,14 +26,6 @@ def _group(sgg: str) -> tuple[str, str]:
     if not loc:
         return ("지역 미상", "")
     return (loc[0], " ".join(x for x in loc[1:] if x) or loc[0])
-
-
-def _research(sgg: str) -> None:
-    """그 지역을 고르고 새 공고를 찾는다(저장한 공고가 있어도 검색한다)."""
-    region_picker.select(sgg)
-    st.session_state.update({state.MODE: "work", "stage": "home", "home_mode": "region"})
-    tab_hunt.search(sgg, regions.name_of(sgg) or sgg, date.today(), ordinances.get_ordinance(sgg) is not None,
-                    refresh=True, skip_reviewed=True)
 
 
 OnLoad = Callable[..., None]  # (시군구코드, 공고 ID, 읍·면·동 목록 | None)
@@ -49,8 +41,6 @@ def _notice_row(aid: int, s: saved.SavedNotice, on_load: OnLoad) -> None:
             if st.button("불러오기", key=f"sv-load-{s.id}", type="primary", icon=":material/play_arrow:"):
                 st.session_state["reviewed"] = {"notice": n, "origin": "saved"}
                 on_load(s.sigungu_cd, n.notice_id)
-            if st.button("다시 검색", key=f"sv-hunt-{s.id}", icon=":material/search:", help="이 지역에 새 공고가 올라왔는지 찾습니다"):
-                _research(s.sigungu_cd)
             file = saved.notice_file(aid, s.id) if s.file_name else None
             if file:
                 st.download_button("공고 파일", file[1], file_name=file[0], key=f"sv-file-{s.id}", icon=":material/download:",

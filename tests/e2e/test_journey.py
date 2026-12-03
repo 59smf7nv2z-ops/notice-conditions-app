@@ -24,7 +24,7 @@ from core import doc_parse, ordinances, targets
 from core.evaluator import CANDIDATE
 from core.pipeline import run_region
 from core.store import cache
-from tests.e2e.helpers import WAIT, click, open_work, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, start_guest, step
+from tests.e2e.helpers import WAIT, click, general_search, open_work, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, start_guest, step
 from tests.test_app_smoke import fake_items
 from tests.test_doc_parse import hwpx_bytes
 
@@ -90,9 +90,8 @@ def test_j2_guest_counter(journey_server, browser):
     try:
         page = ctx.new_page()
         start_guest(page, url)
-        pick_region(page, "세종특별자치시", "세종특별자치시")
-        page.get_by_role("button", name="공고·조례 검색").click(timeout=WAIT)  # 실제 공고 검색 1회
-        expect(page.get_by_text("공고 검색").first).to_be_visible(timeout=WAIT)
+        general_search(page, "세종특별자치시", "세종특별자치시")  # 실제 공고 검색 1회(일반인용 경로 2)
+        expect(page.get_by_role("button", name="다시 검색").first).to_be_visible(timeout=WAIT)
         page.wait_for_timeout(1000)
     finally:
         ctx.close()
@@ -104,7 +103,7 @@ def test_j2_guest_counter(journey_server, browser):
 
 def test_j3_wheel_and_same_name_search(journey_page: Page):
     page = journey_page
-    page.get_by_text("지역 선택").first.click(timeout=WAIT)
+    page.get_by_role("button", name="소규모 노후건축물 검색").click(timeout=WAIT)
     page.get_by_label("지역 이름으로 찾기").first.fill("중구")
     page.keyboard.press("Enter")
     hits = page.get_by_role("listbox", name=re.compile("찾은 지역"))

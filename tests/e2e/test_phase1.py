@@ -12,7 +12,7 @@ from playwright.sync_api import Page, expect
 
 from core import building_api
 from core.store import cache
-from tests.e2e.helpers import WAIT, pick_region, server_db, start_guest, step
+from tests.e2e.helpers import WAIT, general_search, pick_region, server_db, start_guest, step
 from tests.test_app_smoke import fake_items
 
 pytestmark = pytest.mark.e2e
@@ -44,9 +44,8 @@ def test_signup_consent_login(app_server, page: Page):
 def test_guest_counter_recorded(app_server, page: Page, monkeypatch):
     url, data = app_server
     start_guest(page, url)
-    pick_region(page, "세종특별자치시", "세종특별자치시")
-    page.get_by_role("button", name="공고·조례 검색").click(timeout=WAIT)
-    expect(page.get_by_text("공고 검색").first).to_be_visible(timeout=WAIT)
+    general_search(page, "세종특별자치시", "세종특별자치시")
+    expect(page.get_by_role("button", name="다시 검색").first).to_be_visible(timeout=WAIT)
     page.wait_for_timeout(1000)
     with sqlite3.connect(data / "app.db") as conn:
         guests = conn.execute("SELECT guest_id, ip_hash FROM guests").fetchall()
@@ -70,7 +69,6 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     page.keyboard.type("청운동")
     page.keyboard.press("Enter")
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="공고·조례 검색").click()
     page.get_by_role("button", name="③ 후보 건물 찾기 →").click(timeout=WAIT)
     page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)  # 저장된 대장 → API 0회
@@ -83,7 +81,7 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
 
     # 단계 버튼은 화면이 다 바뀐 뒤 누른다(다시 그리는 중에 누른 클릭은 사라진 옛 버튼에 간다)
     step(page, "1 지역·공고 조건")
-    expect(page.get_by_text("지역 선택").first).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="소규모 노후건축물 검색")).to_be_visible(timeout=WAIT)
     step(page, "2 후보 목록·지도")
     expect(page.get_by_role("button", name="조회·판정")).to_be_visible(timeout=WAIT)
     step(page, "3 안내문")

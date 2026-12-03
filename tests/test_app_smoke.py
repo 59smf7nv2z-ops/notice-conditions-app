@@ -147,7 +147,7 @@ def open_home(mode: str | None = "region") -> AppTest:
 def test_home_choose_one_of_region_or_upload(fakes, wheels):
     at = open_home(None)
     labels = " ".join(b.label for b in at.button)
-    assert "지역 선택" in labels and "공고문 직접 올리기" in labels and any("또는" in m.value for m in at.markdown)
+    assert "소규모 노후건축물 검색" in labels and "사업 공고문 업로드" in labels and any("또는" in m.value for m in at.markdown)
     assert not wheels.shown and not at.get("file_uploader")  # 고르기 전에는 둘 다 접혀 있음
     at.button(key="home-pick-region").click().run()
     assert list(wheels.shown) == ["home-sido-wheel"]  # 도를 고르기 전에는 시·군·구·군 휠이 없다
@@ -172,9 +172,8 @@ def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     assert wheels.opts("gu") == ["장안구", "권선구", "팔달구", "영통구"]
     wheels.pick(at, "gu", "장안구")
     assert not at.exception and at.session_state["region"]["sgg"] == "41111"
-    assert not any("점검 대상" in m.value for m in at.markdown)  # 고르기만 해서는 검색하지 않음
-    at.button(key="home-search").click().run()
-    assert any("점검 대상" in m.value for m in at.markdown)  # 조례 카드
+    assert any("점검 대상" in m.value for m in at.markdown)  # 조례 카드(조례 기준만)
+    assert not any(b.key == "home-search" for b in at.button) and fakes == []  # 실무용에는 웹 공고 검색이 없다
     start = at.button(key="home-start")
     assert start.disabled  # 동을 아직 안 고름
     from core import regions
@@ -185,6 +184,7 @@ def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     at.button(key="home-start").click().run()
     assert not at.exception and at.session_state["stage"] == "work"
     assert at.session_state["region"]["sgg"] == "41111" and len(at.multiselect(key="work-dongs-41111").value) == 2
+    assert at.session_state["notice-41111-False"] == "__none__"  # 작업 화면은 공고 없이 조례 기준으로 연다
 
 
 def test_home_wheel_change_resets_lower_levels(fakes, wheels):
@@ -333,101 +333,29 @@ def test_home_review_editor_shows_period_warning_and_sources(fakes):
     assert any(b.label == "검수 완료로 저장" for b in at.button)
 
 
-def _merged_result(url: str, sgg: str = "11110"):
-    from core import notice_hunter as nh
-    from core import notice_merge
-    from core.llm import extractor
-    from core.llm.base import Part
-    from core.llm.mock import MockProvider
-
-    c, r = extractor.analyze([Part.of_text("공고")], MockProvider(), log=False)
-    r.notice = r.notice.model_copy(update={"source_url": url, "sigungu_codes": [sgg], "notice_id": "auto-notice"})
-    cand = nh.Candidate("2026년 소규모 노후 건축물 안전점검 신청 안내", url, nh.urlparse(url).netloc, "", "web", score=9, year=2026)
-    src = nh.SourceResult(cand, classify=c, extract=r, status="used")
-    merged = notice_merge.merge([notice_merge.MergeSource(r.notice, r.issues, url, cand.title, 2026)])
-    return nh.HuntResult("search", candidates=[cand], auto=nh.AutoExtract(sources=[src], merged=merged))
-
-
-def test_home_auto_hunt_extracts_and_applies(fakes, member, wheels, monkeypatch):
-    """구를 고르면 공고를 찾아 바로 추출: 위에 인터넷 주소, 읍·면·동 전체 적용, 작업 화면 공고에 초안."""
-    from core import notice_hunter as nh
-
-    url = "https://www.jongno.go.kr/notice/1"
-    res = _merged_result(url)
-    seen = []
-    monkeypatch.setattr(nh, "hunt", lambda *a, **k: seen.append(a[0]) or res)
-    at = open_home()
-    at.session_state["account"] = member
-    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
-    at.text_input(key="home-q").input("종로구").run()
-    wheels.hit(at, "종로구")
-    assert not at.exception and seen == []  # 지역만 골라서는 검색하지 않음
-    at.button(key="home-search").click().run()
-    assert not at.exception
-    assert seen == ["11110"]
-    top = " ".join(x.value for x in at.success) + " ".join(x.value for x in at.warning)
-    assert url in top
-    assert at.checkbox(key="home-all-11110").value is False  # 공고 지역을 적용해도 동은 직접 고른다
-    assert any("추출한 공고 조건" in m.value for m in at.markdown)
-    assert at.button(key="home-start").disabled is True  # ② 검수 전에는 ③ 후보 건물 찾기 잠김
-    assert any("② 조건 검수" in m.value for m in at.markdown)
-    next(b for b in at.button if b.label == "검수 완료로 저장").click().run()
-    assert not at.exception
-    from core.store import saved
-
-    assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["auto-notice"]  # 계정에 저장
-    assert at.button(key="home-start").disabled is True  # 동을 아직 안 골랐다
-    at.checkbox(key="home-all-11110").check().run()
-    assert at.button(key="home-start").disabled is False
-    at.button(key="home-start").click().run()
-    assert not at.exception
-    assert at.session_state["notice-11110-False"] == "auto-notice"
-    assert seen == ["11110"]  # 작업 화면에서도 다시 찾지 않음
-    assert any("**공고**" in m.value and url in m.value for m in at.markdown)  # 작업 화면에는 적용 공고 한 줄(원문 주소)만
-    assert not any("합쳤습니다" in x.value for x in at.success)  # 처음 화면의 검색 요약은 되풀이하지 않는다
-
-
-def test_uploaded_draft_is_not_overwritten_by_auto_search(fakes, monkeypatch):
-    """공고문을 올려 추출한 뒤 지역 선택으로 가도 자동 검색은 검색만 한다(올린 공고 조건을 지키기)."""
-    from core import notice_hunter as nh
-    from core.conditions import NoticeConditions
-
-    calls = []
-    monkeypatch.setattr(nh, "hunt", lambda *a, **k: calls.append(k.get("auto_provider")) or nh.HuntResult("none", message="없음"))
-    monkeypatch.setenv("LLM_PROVIDER", "claude")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
-    n = NoticeConditions(notice_id="uploaded", sigungu_codes=["11110"], min_years=30)
-    at = open_home("upload")
-    at.session_state["draft"] = {"origin": "upload", "notice": n, "issues": [], "classify": {"repair": False},
-                                 "provider": "mock:mock", "usage": "", "region": ""}
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
-    at.run()
-    assert any("추출한 공고 조건" in m.value for m in at.markdown)
-    assert at.button(key="home-start").disabled is True  # 검수 전에는 잠김
-    at.button(key="home-pick-region").click().run()
-    assert not at.exception and calls == []  # 고르기만 해서는 검색하지 않음
-    at.button(key="home-search").click().run()
-    assert not at.exception and calls == [None]  # LLM 추출 없이 검색만
-    assert at.session_state["draft"]["notice"].notice_id == "uploaded"
-
-
-def test_upload_review_then_start(fakes):
-    """공고 업로드 → 추출(초안) → ② 검수 저장 → ③ 후보 건물 찾기 순서. 새 초안이 오면 다시 잠긴다."""
+def test_upload_review_then_start(fakes, member):
+    """공고 업로드 → 추출(초안) → ② 검수 저장(계정에 저장) → 대상 시·군·구·읍·면·동 → ③ 후보 건물 찾기. 새 초안이 오면 다시 잠긴다."""
     from core.conditions import NoticeConditions
 
     n = NoticeConditions(notice_id="uploaded-review", local_gov="서울특별시 종로구", sigungu_codes=["11110"], min_years=30)
     draft = {"origin": "upload", "notice": n, "issues": [], "classify": {"repair": False}, "provider": "mock:mock", "usage": "", "region": ""}
     at = open_home("upload")
+    at.session_state["account"] = member
     at.session_state["draft"] = draft
     at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
     at.run()
+    assert any("대상 시·군·구 확인" in m.value for m in at.markdown) and at.checkbox(key="home-all-11110").value is True
     start = at.button(key="home-start")
     assert start.disabled is True
     assert any("검수 완료로 저장" in c.value for c in at.caption)  # 왜 잠겼는지 안내
     next(b for b in at.button if b.label == "검수 완료로 저장").click().run()
     assert not at.exception
     assert "draft" not in at.session_state
-    assert at.button(key="home-start").disabled is False  # 저장 뒤에도 버튼이 남고 열린다
+    from core.store import saved
+
+    assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["uploaded-review"]  # 계정에 저장
+    assert at.button(key="home-start").disabled is False  # 저장 뒤에도 버튼이 남고 열린다(고른 읍·면·동 유지)
+    assert at.checkbox(key="home-all-11110").value is True
     at.run()
     assert any("검수 완료" in s.value for s in at.success)
     at.session_state["draft"] = dict(draft, notice=n.model_copy(update={"notice_id": "second"}))
@@ -474,50 +402,6 @@ def test_letters_pick_range_and_block_editor(fakes):
     assert any("허용되지 않은" in e.value for e in at.error)
     at.toggle(key="blocks-SMS").set_value(False).run()  # 글 상자로 돌아와도 쓴 글이 이어진다
     assert next(t for t in at.text_area if t.key.startswith("edit-SMS")).value == "{{소유자}} 안내"  # 옛 {이름}은 {{이름}}으로 바뀐다
-
-
-def test_hunt_results_are_a_checkable_list(fakes, wheels, monkeypatch):
-    """검색 결과는 표가 아니라 목록: 제목 링크·구분·출처, 관련도 숫자 없음. 체크하면 추출 버튼이 나온다."""
-    from core import notice_hunter as nh
-
-    cands = [nh.Candidate("소규모 노후건축물 안전점검 [2026]", f"{nh.BOJO}/bojo.do?x=1", "www.bojo.go.kr", "2026-06-10", "bojo",
-                          snippet="사용승인 30년 이상 연면적 660m2 이하", score=6, year=2026, body="x"),
-             nh.Candidate("종로구 노후 건축물 안전점검 신청 안내", "https://www.jongno.go.kr/n/1", "www.jongno.go.kr", "", "web",
-                          score=9, year=2026)]
-    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("search", candidates=cands, message="검색 후보 2건."))
-    at = open_home()
-    at.text_input(key="home-q").input("종로구").run()
-    wheels.hit(at, "종로구")
-    at.button(key="home-search").click().run()
-    assert not at.exception and not at.dataframe
-    text = " ".join(m.value for m in at.markdown)
-    assert "소규모 노후건축물 안전점검 \\[2026\\]" in text and ":violet-badge[보조사업]" in text and "관련도" not in text
-    # 공식 사이트(구청)의 신청 안내는 '추천'으로 미리 체크된다(final-search)
-    assert "추천 · 공식 사이트 신청 안내" in text
-    box = next(c for c in at.checkbox if "종로구 노후 건축물" in c.label)
-    assert box.value is True and any(b.label.startswith("고른 글 1건에서 조건 뽑아 합치기") for b in at.button)
-    other = next(c for c in at.checkbox if "[2026]" in c.label)
-    assert other.value is False
-    other.check().run()
-    assert any(b.label.startswith("고른 글 2건에서 조건 뽑아 합치기") for b in at.button)
-
-
-def test_reviewed_notice_shows_its_conditions(fakes, wheels, monkeypatch):
-    """검수된 공고가 있으면 이름만이 아니라 판정 조건도 한 줄로 보인다."""
-    from core import notice_hunter as nh
-    from core.conditions import BusinessType, NoticeConditions
-
-    n = NoticeConditions(notice_id="gj", program_name="소규모노후건축물안전점검지원 (광주)", sigungu_codes=["11110"],
-                         business_type=BusinessType.APPLY_INSPECTION, reviewed=True, min_years=40, max_area=200.0, area_bound="LT",
-                         use_filter=["주택"])
-    monkeypatch.setattr(nh, "hunt", lambda *a, **k: nh.HuntResult("reviewed", notices=[n], message="검수된 공고 1건이 있습니다."))
-    at = open_home()
-    at.text_input(key="home-q").input("종로구").run()
-    wheels.hit(at, "종로구")
-    at.button(key="home-search").click().run()
-    assert not at.exception
-    line = "사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택"
-    assert any(line in s.value for s in at.success) and any(line in m.value for m in at.markdown)
 
 
 def test_registry_cache_reused_across_sessions_and_refresh(fakes):

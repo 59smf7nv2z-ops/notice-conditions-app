@@ -1,7 +1,6 @@
-"""저장된 작업(app/saved_view.py): 계정 저장 공고·건물 목록·틀을 지역별로 모아 보이고, 불러오기·편집·삭제·다시 검색."""
+"""저장된 작업(app/saved_view.py): 계정 저장 공고·건물 목록·틀을 지역별로 모아 보이고, 불러오기·편집·삭제."""
 
 from core import building_api
-from core import notice_hunter as nh
 from core.conditions import BusinessType, NoticeConditions
 from core.store import accounts, saved, terms
 from tests.test_app_smoke import fake_items, fakes, member, open_home, run_query  # noqa: F401
@@ -89,20 +88,6 @@ def test_other_account_rows_are_not_shown(fakes, member):
     other = accounts.create_account("other1", "pw123456", ALL)
     at = home_as({"account_id": other.id, "login_id": "other1", "guest": False})
     assert all(b.key != f"sv-del-{sid}" for b in at.button) and not any("저장한 내역 ·" in m.value for m in at.markdown)
-
-
-def test_saved_notice_skips_search(fakes, member, monkeypatch):
-    saved.save_notice(member["account_id"], notice("jongno", "11110"))
-    calls = []
-    monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: calls.append(1) or ([], 0))
-    at = home_as(member)
-    at.session_state["shared.mode"] = "work"
-    at.run()
-    at.button(key="home-pick-region").click().run()
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 9}
-    at.run()
-    at.button(key="home-search").click().run()
-    assert not at.exception and calls == [] and any("검수된 공고 1건" in s.value for s in at.success)
 
 
 def test_load_building_list_restores_selection(fakes, member):

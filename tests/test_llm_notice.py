@@ -57,8 +57,9 @@ def test_upload_screen_shows_notice(real_llm):
     assert any(llm_notice.TEXT in c.value for c in at.caption)
 
 
-def test_region_search_shows_notice(real_llm, monkeypatch):
-    at = home("region")
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 9}
-    at.run()
-    assert at.button(key="home-search") and any(llm_notice.TEXT in c.value for c in at.caption)
+def test_region_search_shows_notice(real_llm):
+    """웹 공고 검색은 일반인용 경로 2에만 있고, 검색 버튼 옆에 LLM 고지가 있다."""
+    from tests.test_general_flow import GUEST, support
+
+    at = support(GUEST)
+    assert at.button(key="g-search") and any(llm_notice.TEXT in c.value for c in at.caption)

@@ -30,8 +30,7 @@ def test_general_paths_save_switch_and_load(app_server, page: Page, monkeypatch)
     click(page.get_by_role("button", name="이 지역 지원 사업 바로 보기 →"))
     expect(page.get_by_role("heading", name="내 지역 지원 사업 보기")).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("combobox", name="시·군·구")).to_have_value("종로구")  # 지역을 이어 받았다
-    click(page.get_by_role("button", name="지원 사업 찾기"))
-    expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)  # 누르지 않아도 바로 검색 결과
 
     switch(page, "실무용")  # 용도를 바꿨다 돌아와도 일반인용 화면·결과가 남아 있다
     expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)

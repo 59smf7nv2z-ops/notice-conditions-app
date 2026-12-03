@@ -1,7 +1,8 @@
-"""처음 화면: 지역 선택(도 → 시·군 → 구·군 → 읍·면·동, 이름 검색) | 공고문 직접 올리기.
+"""실무용 처음 화면(W0): 소규모 노후건축물 검색(W2) | 사업 공고문 업로드(W1).
 
-지역(구·군)을 고르고 '공고·조례 검색'을 누르면 조례(소규모 노후건축물 점검 대상 규모)를 보여 주고, 공고를 찾아 조건을 추출·합성한다.
-'후보 건물 찾기'를 누르면 작업 화면(② 후보 목록·지도)으로 넘어간다.
+W2: 도 → 시·군 → 구·군 → 읍·면·동을 고르면 그 지역 조례(점검 대상 규모)를 보여 주고, '후보 건물 찾기'로 공고 없이 조례 기준 W3로 간다.
+W1: 공고 파일 → 조건 추출·원문 근거 대조·검수 → 대상 시·군·구 확인·읍·면·동 선택 → W3(그 공고 기준).
+웹 공고 검색은 일반인용 '내 지역 지원 사업 보기'에만 둔다(2026-12-03 결정).
 """
 
 from __future__ import annotations
@@ -10,18 +11,16 @@ from datetime import date
 
 import streamlit as st
 
-from app import llm_notice, motion, region_picker, state, tab_hunt, tab_upload
-from core.llm import factory
+from app import motion, region_picker, sidebar, state, tab_upload
 from core import ordinances
 from core.conditions import bound_text
-from core.notices import load_notices, notice_label, notices_for
 from core.ordinances import OrdinanceConditions
 
 HERO = """
 <div style="padding:24px 0 0 0">
   <h1 style="font-size:2.3rem;font-weight:800;line-height:1.25;margin:0 0 10px 0;padding:0">소규모 노후건축물<br>안전점검 지원 대상 찾기</h1>
   <p style="font-size:1.05rem;opacity:0.82;max-width:760px;margin:0">
-    지역을 고르면 그 지역 조례와 올해 공고를 찾아 지원 조건을 뽑고, 건축물대장에서 조건에 맞는 건물을 골라 드립니다.
+    지역을 고르면 그 지역 조례 기준으로, 공고문을 올리면 그 공고 조건으로 건축물대장에서 대상 건물을 골라 드립니다.
     결과는 '자격 후보'이며 최종 선정은 담당자·위원회가 합니다.
   </p>
 </div>
@@ -41,12 +40,6 @@ def go_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None
     if notice_id:
         st.session_state["pending_notice"] = ([sgg], notice_id)
     _go("region")
-
-
-def saved_for(sgg: str | None):
-    if not sgg:
-        return []
-    return notices_for(sgg, load_notices())
 
 
 _bound = bound_text
@@ -130,8 +123,8 @@ def review_editor(sgg: str | None) -> None:
 
 MODE_KEY = "home_mode"  # None | "region" | "upload"
 CHOICES = {
-    "region": (":material/location_on:", "지역 선택", "도·시·구·동을 고르고 검색하면 조례와 공고를 찾습니다"),
-    "upload": (":material/upload_file:", "공고문 직접 올리기", "가진 공고 파일에서 조건과 지역을 바로 뽑습니다"),
+    "region": (":material/location_on:", "소규모 노후건축물 검색", "지역을 고르면 조례 기준으로 대상 건물을 찾습니다"),
+    "upload": (":material/upload_file:", "사업 공고문 업로드", "가진 공고 파일에서 조건과 지역을 뽑아 그 기준으로 찾습니다"),
 }
 
 # 고르기 카드 + 펼침 애니메이션. 펼친 칸은 처음 그려질 때만 내려오며 나타난다(같은 칸 안의 조작에는 다시 움직이지 않음)
@@ -214,63 +207,37 @@ def choice_buttons() -> str | None:
 REVIEW_FIRST = "먼저 위 ② 조건 검수에서 원문과 대조하고 '검수 완료로 저장'을 누르세요."
 
 
-def _start_row(ready: bool, ready_msg: str, wait_msg: str, sgg: str | None = None) -> None:
-    """③ 후보 건물 찾기. 미검수 초안이 있으면 잠근다(검수 → 대조 순서)."""
+def _start_row(ready: bool, ready_msg: str, wait_msg: str, pending: bool = False, ordinance_sgg: str | None = None) -> None:
+    """③ 후보 건물 찾기. pending(미검수 초안)이면 잠근다(검수 → 대조 순서). ordinance_sgg: 그 지역을 공고 없이 조례 기준으로 연다."""
     st.divider()
-    pending = _draft_for(sgg) is not None
     a, b = st.columns([1, 2])
     if a.button("③ 후보 건물 찾기 →", type="primary", disabled=pending or not ready, use_container_width=True, key="home-start"):
+        if ordinance_sgg:
+            st.session_state.pop("pending_notice", None)
+            st.session_state[f"notice-{ordinance_sgg}-False"] = sidebar.NO_NOTICE  # 작업 화면 '공고' 휠 = 공고 없이 조례 기준
         _go("region")
     b.caption(REVIEW_FIRST if pending else ready_msg if ready else wait_msg)
 
 
 def _region_panel() -> None:
+    """W2 소규모 노후건축물 검색: 지역 → 조례 기준 → 후보 건물(공고 없이)."""
     with st.container(border=True, key="home-panel-region"):
         reg = region_picker.render(st, "home", row=True)
-        clicked = False
-        if reg.ready:
-            b, side = st.columns([1, 2], vertical_alignment="center")
-            clicked = b.button("공고·조례 검색", type="primary", icon=":material/search:", key="home-search", use_container_width=True)
-            llm_notice.note(side, factory.status("extract").is_mock)  # 공고를 찾으면 바로 본문을 LLM으로 추출한다
     if not reg.ready:
         return
-    o = ordinances.get_ordinance(reg.sigungu_cd)
-    if clicked:
-        tab_hunt.search(reg.sigungu_cd, reg.label, date.today(), o is not None)
-    res = tab_hunt.result(reg.sigungu_cd)
-    if res is None:
-        saved = saved_for(reg.sigungu_cd)
-        if saved:
-            st.info(f"이 지역에 저장된 공고 {len(saved)}건이 있습니다. 검색·검수 없이 건물 조회로 갈 수 있습니다.")
-            _start_row(
-                bool(reg.bjdong_cds),
-                f"저장된 공고 {len(saved)}건 · {reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳.",
-                "읍·면·동을 하나 이상 고르거나 '전체'를 켜세요.",
-                reg.sigungu_cd,
-            )
-        return
-
-    st.markdown(f"##### ① {reg.label} · 조례와 공고 조건")
-    c1, c2 = st.columns([2, 3], gap="large")
-    with c1, st.container(border=True):
-        ordinance_card(o)
-    with c2, st.container(border=True):
-        st.markdown("**공고 검색**")
-        st.caption("검색 출처: " + " · ".join(tab_hunt.nh.SOURCES))
-        tab_hunt.summary(res, date.today(), reg.label)
-        draft_card(reg.sigungu_cd)
-    review_editor(reg.sigungu_cd)
-    with st.expander("공고 검색 결과 · 여러 글을 골라 조건 합치기", expanded=bool(res.stage == "search" and not (res.auto and res.auto.merged))):
-        tab_hunt.panel(reg.sigungu_cd, reg.label, date.today(), o is not None, "home")
+    st.markdown(f"##### ① {reg.label} · 조례 기준")
+    with st.container(border=True):
+        ordinance_card(ordinances.get_ordinance(reg.sigungu_cd))
     _start_row(
         bool(reg.bjdong_cds),
-        f"{reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳 선택. 다음 화면에서 '조회·판정'으로 건축물대장을 조회합니다.",
+        f"{reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳 선택. 다음 화면에서 '조회·판정'으로 조례 기준 대상 건물을 찾습니다.",
         "읍·면·동을 하나 이상 고르거나 '전체'를 켜세요.",
-        reg.sigungu_cd,
+        ordinance_sgg=reg.sigungu_cd,
     )
 
 
 def _upload_panel() -> None:
+    """W1 사업 공고문 업로드: 파일 → 조건 추출·검수 → 대상 시·군·구 확인·읍·면·동 선택 → 후보 건물."""
     with st.container(border=True, key="home-panel-upload"):
         st.caption("HWP·HWPX·PDF·DOCX·XLSX·이미지. 여러 파일은 한 공고로 묶어 추출하고, 공고의 지자체를 지역으로 넣습니다.")
         tab_upload.upload_box("home")
@@ -279,47 +246,28 @@ def _upload_panel() -> None:
     saved = _reviewed_for(None, origin="upload")
     if not uploaded and saved is None:
         return
-    reg = region_picker.current()
     st.markdown("##### ① 공고에서 뽑은 조건")
-    c1, c2 = st.columns([2, 3], gap="large")
-    with c2, st.container(border=True):
+    with st.container(border=True):
         if uploaded:
             draft_card(None)
         else:
             st.markdown(f"**공고 조건** · {saved.program_name or saved.notice_id} :green-badge[검수 완료]")
-    with c1, st.container(border=True):
-        if reg.ready:
-            st.markdown(f"**지역** {reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳")
-            st.caption("동을 바꾸려면 위에서 '지역 선택'을 누르세요(공고에서 읽은 지역이 들어 있습니다).")
-            ordinance_card(ordinances.get_ordinance(reg.sigungu_cd))
-        else:
-            st.warning("공고에서 지자체를 찾지 못했습니다. 위에서 '지역 선택'을 눌러 지역을 고르세요.")
     review_editor(None)
-    _start_row(reg.ready and bool(reg.bjdong_cds), f"{reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳.", "지역을 먼저 고르세요.")
-
-
-def _saved_notice_shortcut() -> None:
-    """고른 지역에 data/notices 공고가 있으면 바로 건물 조회로 갈 수 있다."""
-    reg = region_picker.current()
-    if not reg.ready:
-        return
-    saved = saved_for(reg.sigungu_cd)
-    if not saved:
-        return
+    st.markdown("##### 대상 시·군·구 확인 · 읍·면·동 선택")
+    st.caption("공고에서 읽은 지자체를 넣어 두었습니다(못 읽었으면 비어 있습니다). 맞는지 확인하고 대상 읍·면·동을 고르세요.")
     with st.container(border=True):
-        st.markdown(f"**저장된 공고 {len(saved)}건** · {reg.label}")
-        today = date.today()
-        for n in saved[:5]:
-            st.caption("· " + notice_label(n, today))
-        if len(saved) > 5:
-            st.caption(f"외 {len(saved) - 5}건")
-        if st.button("저장된 공고로 건물 조회 →", type="primary", key="home-start-saved"):
-            go_buildings(reg.sigungu_cd, saved[0].notice_id)
+        reg = region_picker.render(st, "home", row=True)
+    n = draft["notice"] if uploaded else saved
+    if reg.ready and n.sigungu_codes and reg.sigungu_cd not in n.sigungu_codes:
+        st.warning(f"고른 시·군·구가 공고 지역({n.local_gov or ', '.join(n.sigungu_codes)})과 다릅니다. 공고 조건은 공고 지역에만 씁니다.")
+    if reg.ready:
+        ordinance_card(ordinances.get_ordinance(reg.sigungu_cd))
+    _start_row(reg.ready and bool(reg.bjdong_cds), f"{reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳.",
+               "대상 시·군·구와 읍·면·동을 고르세요.", pending=_draft_for(None) is not None)
 
 
 def render() -> None:
     st.markdown(HERO, unsafe_allow_html=True)
-    _saved_notice_shortcut()  # 계정 저장 내역은 위쪽 '저장된 작업'에서
     ss = st.session_state
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
     nav = {2: lambda: ss.update(stage="work", screen="region"),

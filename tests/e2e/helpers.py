@@ -56,10 +56,22 @@ def start_guest(page: Page, url: str) -> None:
 
 
 def pick_region(page: Page, sido: str, gu: str) -> None:
-    if page.get_by_role("listbox", name="도·특별시·광역시").count() == 0:  # '지역 선택'은 누를 때마다 열고 닫는다
-        page.get_by_text("지역 선택").first.click()
+    if page.get_by_role("listbox", name="도·특별시·광역시").count() == 0:  # '소규모 노후건축물 검색'은 누를 때마다 열고 닫는다
+        page.get_by_role("button", name="소규모 노후건축물 검색").click()
     click(page.get_by_role("listbox", name="도·특별시·광역시").first.get_by_role("option", name=sido, exact=True))
     click(page.get_by_role("option", name=gu, exact=True).first)
+
+
+def general_search(page: Page, sido: str, sgg: str) -> None:
+    """위쪽 전환 → 일반인용 '내 지역 지원 사업 보기' → 시·도/시·군·구 → 지원 사업 찾기(웹 공고 검색은 여기에만 있다)."""
+    switch(page, "일반인용")
+    click(page.get_by_role("button", name="내 지역 지원 사업 보기"))
+    for label, name in (("시·도", sido), ("시·군·구", sgg)):
+        page.get_by_role("combobox", name=label).click(timeout=WAIT)
+        page.keyboard.type(name)
+        page.keyboard.press("Enter")
+        settle(page)
+    click(page.get_by_role("button", name="지원 사업 찾기"))
 
 
 def seed_ledger(sgg: str, bjdong: str, items: list[dict]) -> None:
@@ -91,8 +103,7 @@ def pick_dong(page: Page, name: str) -> None:
 
 
 def run_judgement(page: Page) -> None:
-    """처음 화면에서 공고·조례 검색 → 후보 건물 찾기 → 조회·판정(저장된 대장이라 API 0회)."""
-    page.get_by_role("button", name="공고·조례 검색").click(timeout=WAIT)
+    """처음 화면(조례 기준)에서 후보 건물 찾기 → 조회·판정(저장된 대장이라 API 0회)."""
     page.get_by_role("button", name="③ 후보 건물 찾기 →").click(timeout=WAIT)
     page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)

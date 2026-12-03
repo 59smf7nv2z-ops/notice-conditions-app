@@ -79,5 +79,6 @@ def render() -> None:
         return
     result.render(res, key="g-b")
     if st.button("이 지역 지원 사업 바로 보기 →", key="g-to-support", type="primary"):
-        st.session_state["general.step"] = "support"  # 지역·주소는 shared.region·shared.address로 넘어간다
+        ss = st.session_state  # 지역·주소는 shared.region·shared.address로 넘어가고, 그 지역 지원 사업을 바로 찾는다
+        ss.update({"general.step": "support", "general.autosearch": ss["shared.region"]["sigungu_cd"]})
         st.rerun()

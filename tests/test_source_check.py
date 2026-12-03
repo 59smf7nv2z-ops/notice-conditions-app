@@ -66,15 +66,14 @@ def test_hunt_carries_diagnostics_and_logs(monkeypatch, caplog):
 
 
 def test_panel_shows_connection_state_and_block_hint(monkeypatch):
-    from tests.test_app_smoke import fakes, open_home  # noqa: F401
+    from tests.test_app_smoke import fakes  # noqa: F401
+    from tests.test_general_flow import GUEST, support
 
     diags = [sc.Diagnosis("naver", True, "ok", "정상 (210ms)", 210), sc.Diagnosis("bojo", False, "timeout", "응답 시간 초과 (10,000ms)", 10000)]
     res = nh.HuntResult("none", message="보조금통합포털 검색에 실패했습니다(보조금통합포털 응답 시간 초과).", diagnostics=diags)
     monkeypatch.setattr(nh, "hunt", lambda *a, **k: res)
-    at = open_home()
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 9}
-    at.run()
-    at.button(key="home-search").click().run()
+    at = support(GUEST)
+    at.button(key="g-search").click().run()
     text = " ".join(m.value for m in at.markdown)
     assert "✓ 네이버 검색 API: 정상" in text and "✗ 보조금통합포털: 응답 시간 초과" in text
     assert any("해외 접속을 막는 것으로" in w.value for w in at.warning)
