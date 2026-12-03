@@ -17,13 +17,13 @@ def test_single_screen_and_comparison_not_clipped(app_server, page: Page, monkey
     expect(page.get_by_role("radiogroup")).to_have_count(0)
     expect(page.get_by_role("button", name="지도 좌표 불러오기", exact=False)).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("핀을 누르면 건물 상세가", exact=False)).to_be_visible()
-    grid = page.locator("[data-testid=stDataFrame]").last
+    grid = page.locator("[data-testid=stDataFrame]").filter(has_text="지도").last  # 대조표(맨 앞 '지도에 표시' 체크)
     expect(grid).to_be_visible()
 
-    # 표 첫 행 고르기(행 머리 칸) → 오른쪽 '선택한 건물'
+    # 대조표 첫 행의 '지도에 표시' 체크 → 지도 이동·오른쪽 '선택한 건물'
     grid.scroll_into_view_if_needed()
     box = grid.bounding_box()
-    page.mouse.click(box["x"] + 12, box["y"] + 35 + 17)
+    page.mouse.click(box["x"] + 36, box["y"] + 35 + 17)  # 체크 상자 가운데
     expect(page.get_by_role("heading", name="선택한 건물")).to_be_visible(timeout=WAIT)
     settle(page)
     cells = page.locator("[data-testid=stTable]").last.locator("td, th")

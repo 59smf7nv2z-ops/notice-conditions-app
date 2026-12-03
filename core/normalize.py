@@ -111,7 +111,7 @@ class NormalizeResult:
 
 def normalize_df(df: pd.DataFrame) -> NormalizeResult:
     """structure_std, use_std, use_subtypes, use_is_mixed 컬럼을 더한 사본과 미매핑 집계."""
-    out = df.copy()
+    out = df.reset_index(drop=True).copy()
     un_s: Counter = Counter()
     un_u: Counter = Counter()
     s_col, u_col, sub_col, mix_col = [], [], [], []

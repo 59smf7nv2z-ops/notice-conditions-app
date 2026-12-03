@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 import streamlit as st
 
@@ -225,6 +227,26 @@ def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return res, view
 
 
+def _building_ids(df: pd.DataFrame) -> list[str]:
+    """표 행과 1:1인 대장PK(한 필지에 동이 여러 개여도 건물마다 다르다)."""
+    if df.empty or "mgmBldrgstPk" not in df.columns:
+        return []
+    return df["mgmBldrgstPk"].fillna("").astype(str).tolist()
+
+
+def _with_map_checks(table: pd.DataFrame, picks: set) -> pd.DataFrame:
+    """대조표 맨 앞에 행 수와 같은 길이의 '지도에 표시' 열을 붙인다(인덱스를 다시 매겨 행 수가 어긋나지 않게)."""
+    out = table.reset_index(drop=True)
+    pks = out["대장PK"].fillna("").astype(str).tolist() if "대장PK" in out.columns else [""] * len(out)
+    return pd.concat([pd.DataFrame({"지도에 표시": [p in picks for p in pks]}), out], axis=1)
+
+
+def _bulk_picks(pks: list[str], on: bool) -> None:
+    picks: set = st.session_state.setdefault("map_picks", set())
+    picks.update(pks) if on else picks.difference_update(pks)
+    st.session_state["map_picks_rev"] = st.session_state.get("map_picks_rev", 0) + 1  # 체크 위젯을 새 값으로 다시 그린다
+
+
 def focus_row(df: pd.DataFrame, rows: list[int]) -> bool:
     """표에서 고른 행의 필지로 지도 선택·이동. 선택이 '바뀌었을 때'만 덮어쓴다(표 선택은 남아 있으므로, 핀 클릭이 우선)."""
     ss = st.session_state
@@ -246,18 +268,30 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
     picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=status_labels(ctx.basis).get,
                             key="status-filter")
     df = res.df[res.df["status"].isin(picked)].reset_index(drop=True)
-    table = result_table(df)
-    event = st.dataframe(
-        table,
-        hide_index=True,
-        use_container_width=True,
-        on_select="rerun",
-        selection_mode="single-row",
-        key=f"table-{ctx.sigungu_cd}",
+    pks = _building_ids(df)
+    picks: set = st.session_state.setdefault("map_picks", set())  # 지도에서 크게 보일 건물(대장PK)
+    b1, b2, cap = st.columns([1, 1, 4], vertical_alignment="center")
+    b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
+    b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
+    cap.caption(f"지도에 표시 {len(picks & set(pks))}건 · 맨 앞 체크를 누르면 지도에서 그 건물 핀이 커지고, "
+                "마지막으로 체크한 건물로 지도가 옮겨 가 오른쪽에 상세가 나옵니다.")
+    st.markdown("**대조표** (맨 앞 '지도에 표시' 체크로 지도에서 강조할 건물을 고릅니다)")
+    table = _with_map_checks(result_table(df), picks)
+    sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:8]  # 행이 바뀌면(필터·재조회) 체크 위젯을 새로
+    edited = st.data_editor(
+        table, hide_index=True, use_container_width=True, key=f"table-{ctx.sigungu_cd}-{sig}-{st.session_state.get('map_picks_rev', 0)}",
+        disabled=[c for c in table.columns if c != "지도에 표시"],
+        column_config={"지도에 표시": st.column_config.CheckboxColumn("지도", width="small", help="지도에서 이 건물 핀을 크게 표시")},
     )
-    st.caption("행을 고르면 지도가 그 건물로 옮겨 가고, 지도 오른쪽에 상세가 나옵니다.")
-    if focus_row(df, event.selection.rows if event and event.selection else []):
-        st.rerun()  # 지도는 위에 이미 그려졌으므로, 그 건물로 옮기려면 한 번 더 그린다
+    now = {pk for pk, on in zip(pks, edited["지도에 표시"].tolist()) if on}
+    before = picks & set(pks)
+    if now != before:
+        added = [pk for pk in pks if pk in now - before]
+        picks.difference_update(before - now)
+        picks.update(now)
+        if added:
+            focus_row(df, [pks.index(added[-1])])  # 마지막으로 체크한 건물로 지도 이동·상세
+        st.rerun()  # 지도는 위에 이미 그려졌으므로, 바뀐 강조·이동을 보이려면 한 번 더 그린다
 
     with st.expander("분류하지 못한 구조·용도, 조회 실패한 동, 경고"):
         st.write("분류하지 못한 구조(대장 값: 건수)", dict(res.unmapped_structures) or "없음")

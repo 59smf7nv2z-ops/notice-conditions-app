@@ -538,3 +538,33 @@ def test_query_conditions_live_in_region_screen_and_persist(fakes):
     assert at.multiselect(key="work-dongs-11110").value == ["10100"]  # 고른 동이 지워지지 않는다
     assert at.checkbox(key="opt-annex").value is True
     assert metric(at, "총 건물 수") == "4" and fakes == ["10100"]
+
+
+def _map_table(at):
+    """대조표('지도에 표시' 열이 있는 data_editor)의 값."""
+    for d in at.get("data_editor"):
+        val = getattr(d, "value", None)
+        if val is not None and "지도에 표시" in getattr(val, "columns", []):
+            return val
+    return None
+
+
+def test_map_select_all_and_clear(fakes):
+    """대조표 '전체 선택/전체 해제'로 지도에서 강조할 건물을 한꺼번에 고르고 푼다(처음에는 아무것도 강조하지 않음)."""
+    at = run_query(open_work())
+    assert any("대조표" in m.value for m in at.markdown) and _map_table(at) is not None
+    assert not at.session_state["map_picks"] and not any(_map_table(at)["지도에 표시"].tolist())
+    next(b for b in at.button if b.label == "전체 선택").click().run()
+    assert not at.exception and len(at.session_state["map_picks"]) == len(_map_table(at)) >= 2
+    assert all(_map_table(at)["지도에 표시"].tolist())
+    next(b for b in at.button if b.label == "전체 해제").click().run()
+    assert not at.exception and at.session_state["map_picks"] == set()
+    assert not any(_map_table(at)["지도에 표시"].tolist())
+
+
+def test_map_requery_does_not_raise_on_row_count_change(fakes):
+    """조회를 두 번 해도 표 행 수 불일치로 죽지 않는다."""
+    at = run_query(open_work())
+    run_query(at)
+    assert not at.exception and _map_table(at) is not None
+    assert len(_map_table(at)) == len(_map_table(at)["지도에 표시"])

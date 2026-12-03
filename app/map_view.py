@@ -31,9 +31,11 @@ from core.pipeline import RegionResult, run_region
 
 
 
-def pin_icon(status: str, label: str) -> folium.DivIcon:
-    """물방울 SVG 핀(30×40). 끝점이 좌표에 오도록 anchor를 아래 가운데에."""
-    return folium.DivIcon(html=pin_svg(status, 30, label), icon_size=(30, 40), icon_anchor=(15, 40), class_name="nca-pin")
+def pin_icon(status: str, label: str, big: bool = False) -> folium.DivIcon:
+    """물방울 SVG 핀(30×40, 대조표에서 체크한 건물은 더 크게). 끝점이 좌표에 오도록 anchor를 아래 가운데에."""
+    w = naver_map.BIG if big else 30
+    h = w * 4 // 3
+    return folium.DivIcon(html=pin_svg(status, w, label), icon_size=(w, h), icon_anchor=(w // 2, h), class_name="nca-pin")
 CLUSTER_WARN = 2000
 
 
@@ -96,7 +98,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                                "tip": f"{f['properties'].get('full_nm', code)} · {detail}"}
         # 지도에서 동을 조회했으면 그 동 경계로, 아니면 시·군·구 경계로 맞춘다
         target = next((f for f in emd["features"] if f["properties"]["emd_cd"] == st.session_state.get("map_zoom_to")), None)
-        items = naver_map.parcel_items(mapped, sgg, ctx.basis) if not mapped.empty else []
+        items = naver_map.parcel_items(mapped, sgg, ctx.basis, st.session_state.get("map_picks")) if not mapped.empty else []
         kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
                   bbox=_bbox({"features": [target]} if target else sig), basis=ctx.basis, map_id=sgg)
         with left:
@@ -220,7 +222,8 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
             st.warning(f"표시할 필지가 {len(parcels):,}곳입니다. 클러스터로 묶어 표시합니다.")
         cluster = MarkerCluster(name="대상 건물", options={"disableClusteringAtZoom": 18}).add_to(m)
         for p in parcels:
-            folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], p["label"]), tooltip=p["label"]).add_to(cluster)
+            folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], p["label"], p.get("picked", False)), tooltip=p["label"],
+                          z_index_offset=1000 if p.get("picked") else 0).add_to(cluster)
     # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
     m.get_root().html.add_child(folium.Element(
         '<div style="position:fixed;bottom:28px;right:10px;max-width:calc(100% - 150px);z-index:9999;background:#fff;padding:6px 10px;'

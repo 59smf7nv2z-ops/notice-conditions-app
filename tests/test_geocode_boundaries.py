@@ -157,6 +157,39 @@ def test_emd_code():
     assert boundaries.emd_code("41830", "25021") == "41830250"
 
 
+def test_attach_coords_length_with_duplicate_parcels_and_index():
+    """건물 36행·필지 34개·중복 인덱스로도 좌표 열 길이가 행 수와 같다."""
+    rows = []
+    for i in range(36):
+        bun = str(i + 1 if i < 34 else i - 33)  # 마지막 2행은 1·2번지와 같은 필지
+        rows.append(bldg(str(i + 1), "CANDIDATE", bun))
+    df = pd.DataFrame(rows)
+    df.index = list(range(34)) + [0, 1]
+    cache = {geocode.parcel_key(r): {"lat": 37.5, "lng": 126.9, "type": "parcel"} for r in df.to_dict("records")}
+    out = geocode.attach_coords(df, cache)
+    assert len(out) == 36
+    assert len(out["parcel_key"]) == len(out["lat"]) == len(out["geo_status"]) == 36
+    assert (out["geo_status"] == "OK").all()
+
+
+def test_map_check_column_matches_rows_when_same_parcel():
+    """한 필지에 동이 여러 개여도 '지도에 표시' 열 길이는 표 행 수와 같다."""
+    from app.tab_region import _building_ids, _with_map_checks
+    from core.export import result_table
+
+    rows = [bldg(str(i), "CANDIDATE", "1" if i <= 2 else str(i)) for i in range(1, 49)]
+    df = pd.DataFrame(rows)
+    table = result_table(df)
+    assert len(table) == 48
+    picks = set(_building_ids(df))
+    out = _with_map_checks(table, picks)
+    assert len(out) == 48
+    assert len(out["지도에 표시"]) == 48
+    assert bool(out["지도에 표시"].all())
+    out2 = _with_map_checks(table, set())
+    assert len(out2) == 48 and not bool(out2["지도에 표시"].any())
+
+
 # ---------------------------------------------------------------- 실제 호출 (기본 skip)
 
 

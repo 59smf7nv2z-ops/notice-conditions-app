@@ -12,7 +12,7 @@ def test_single_screen_no_section_switch(fakes):  # noqa: F811
     assert not at.segmented_control  # '지역 일괄 대조 | 지도' 나누기 없음
     assert any("핀을 누르면 건물 상세가" in c.value for c in at.caption)  # 오른쪽 '선택한 건물' 안내
     assert any("경계: 브이월드" in c.value for c in at.caption)  # 지도 자리
-    assert len(at.dataframe) >= 1  # 후보 표
+    assert at.get("data_editor")  # 후보 표(대조표, 맨 앞에 지도 표시 체크)
     assert any(b.label.startswith("지도 좌표 불러오기") for b in at.button)
 
 

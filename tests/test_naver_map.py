@@ -62,3 +62,11 @@ def test_available_needs_key_and_no_auth_failure(monkeypatch, key, failed, want)
     monkeypatch.setenv("NAVER_MAP_KEY_ID", key)
     monkeypatch.setattr(naver_map.st, "session_state", {"naver_auth_failed": True} if failed else {})
     assert naver_map.available() is want
+
+
+def test_picked_parcels_are_marked_big():
+    """대조표에서 체크한 건물(대장PK)이 있는 필지는 크게(picked), 그 필지의 다른 동이어도 같다."""
+    items = naver_map.parcel_items(_mapped(), "11110", "notice", picks={"pk0b", "pk5"})
+    picked = {p["key"] for p in items if p["picked"]}
+    assert picked == {"p0", "p5"}
+    assert not any(p["picked"] for p in naver_map.parcel_items(_mapped(), "11110", "notice"))

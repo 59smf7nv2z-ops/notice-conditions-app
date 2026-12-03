@@ -48,3 +48,8 @@ def test_leaflet_click_events(monkeypatch):
               focus=None, bbox=None, basis="notice", map_id="11110")
     assert map_view.render_leaflet(**kw) == map_style.MapEvent(pick="p1", dong=None)
     assert map_view.render_leaflet(**kw) == map_style.MapEvent(pick=None, dong="11110101")  # 같은 클릭은 다시 알리지 않는다
+
+
+def test_leaflet_picked_pin_is_bigger():
+    small, big = map_view.pin_icon("CANDIDATE", "x"), map_view.pin_icon("CANDIDATE", "x", big=True)
+    assert small.options["icon_size"][0] < big.options["icon_size"][0]

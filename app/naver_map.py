@@ -83,8 +83,9 @@ function layer(root) {
       if (!view.hasLatLng(ll)) continue;
       want.add(p.key);
       if (root._markers.has(p.key)) continue;
-      const m = new N.Marker({position: ll, map, title: p.label, zIndex: 10 - (d.order[p.status] || 0),
-        icon: {content: d.svgs[p.status], size: new N.Size(30, 40), anchor: new N.Point(15, 40)}});
+      const w = p.picked ? d.big : 30, h = Math.round(w * 4 / 3);  // 대조표에서 체크한 건물은 크게, 맨 위에
+      const m = new N.Marker({position: ll, map, title: p.label, zIndex: (p.picked ? 100 : 10) - (d.order[p.status] || 0),
+        icon: {content: (p.picked ? d.svgs_big : d.svgs)[p.status], size: new N.Size(w, h), anchor: new N.Point(w / 2, h)}});
       N.Event.addListener(m, 'click', () => root._set('pick', p.key));
       root._markers.set(p.key, m);
     }
@@ -156,6 +157,7 @@ export default function (component) {
 }
 """
 
+BIG = 42  # 체크한 건물 핀 가로(px)
 _component = st.components.v2.component("naver_map", html=HTML, css=CSS, js=JS, isolate_styles=False)
 
 
@@ -169,8 +171,8 @@ def available() -> bool:
     return bool(key_id()) and not st.session_state.get("naver_auth_failed")
 
 
-def parcel_items(mapped: pd.DataFrame, sgg: str, basis: str) -> list[dict]:
-    """좌표가 있는 건물 표 → 필지별 핀(가장 우선인 상태로)."""
+def parcel_items(mapped: pd.DataFrame, sgg: str, basis: str, picks: set | None = None) -> list[dict]:
+    """좌표가 있는 건물 표 → 필지별 핀(가장 우선인 상태로). picks(대장PK)에 든 건물이 있는 필지는 크게(picked)."""
     labels = status_labels(basis)
     out = []
     for key, g in mapped.groupby("parcel_key", sort=False):
@@ -180,6 +182,7 @@ def parcel_items(mapped: pd.DataFrame, sgg: str, basis: str) -> list[dict]:
             "key": str(key), "lat": float(first["lat"]), "lng": float(first["lng"]), "status": best,
             "label": f"{first['platPlc']} · {labels[best]}" + (f" 외 {len(g) - 1}동" if len(g) > 1 else ""),
             "emd_cd": boundaries.emd_code(sgg, str(first["bjdongCd"])),
+            "picked": bool(picks) and "mgmBldrgstPk" in g and bool(set(g["mgmBldrgstPk"].astype(str)) & picks),
         })
     return out
 
@@ -196,13 +199,14 @@ def dong_bubbles(items: list[dict], names: dict[str, str] | None = None) -> list
 def render(*, key: str, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], dongs: list[dict],
            focus: str | None, bbox: list | None, basis: str, map_id: str, height: int = 620) -> MapEvent:
     labels = status_labels(basis)
-    sig = hashlib.sha1(json.dumps([(p["key"], p["status"]) for p in parcels]).encode()).hexdigest()[:12]
+    sig = hashlib.sha1(json.dumps([(p["key"], p["status"], p.get("picked", False)) for p in parcels]).encode()).hexdigest()[:12]
     res = _component(
         key="naver-map",
         data={
             "key": key, "sigungu": sigungu, "emd": emd, "emd_style": emd_style, "parcels": parcels, "parcels_sig": sig,
             "dongs": dongs, "focus": focus, "bbox": bbox, "map_id": map_id, "height": height,
             "svgs": {s: pin_svg(s, 30, labels[s]) for s in PRIORITY}, "order": {s: i for i, s in enumerate(PRIORITY)},
+            "svgs_big": {s: pin_svg(s, BIG, labels[s]) for s in PRIORITY}, "big": BIG,  # 대조표에서 체크한 건물
             "legend": legend_html(basis),
         },
         on_pick_change=lambda: None, on_dong_change=lambda: None, on_auth_failed_change=lambda: None,
