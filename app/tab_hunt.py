@@ -159,7 +159,7 @@ PREV_YEAR = ":orange-badge[전년도 참고용]"
 SIDO_SCOPE = ":gray-badge[시·도 단위]"
 
 
-def _cand_row(c: nh.Candidate, value: bool, key: str, today: date, recommended: bool = False) -> bool:
+def cand_row(c: nh.Candidate, value: bool, key: str, today: date, recommended: bool = False) -> bool:
     """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True. recommended면 '추천' 표시."""
     with st.container(border=True):
         left, right = st.columns([1, 24])
@@ -228,7 +228,7 @@ def panel(sgg: str, label: str, eval_date: date, has_ordinance: bool, prefix: st
     st.caption("올해 글, 구청 사이트, 신청 안내일수록 위에 놓았습니다. 체크한 글을 각각 추출해 같은 사업끼리 한 조건으로 합칩니다.")
     sig = hash(frozenset(checked)) & 0xFFFFFFFF  # 추출 뒤에는 쓴 글에 체크가 새로 놓이게
     cands = res.candidates
-    row = lambda i, c: _cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date, c is rec)  # noqa: E731
+    row = lambda i, c: cand_row(c, c.url in checked, f"{prefix}-cand-{sgg}-{sig:x}-{i}", eval_date, c is rec)  # noqa: E731
     picked = [c for i, c in enumerate(cands[:SHOW_FIRST]) if row(i, c)]
     if len(cands) > SHOW_FIRST:
         with st.expander(f"나머지 {len(cands) - SHOW_FIRST}건"):

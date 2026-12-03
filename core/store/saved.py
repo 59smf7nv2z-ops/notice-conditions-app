@@ -2,6 +2,7 @@
 
 - 행마다 mode('general'|'work': 불러올 때 갈 화면)와 kind, kind별 JSON(payload_json).
   notice: NoticeConditions JSON · list: {basis, notice_id, bjdong_cds, pks} · *_template: {body, meta}
+  general_check(mode='general'): {result: GeneralResult, notice: NoticeConditions | None, sources: [[제목, 주소]]}
 - 모든 함수의 첫 인자는 account_id이고, 조건에 항상 account_id를 넣는다 → 다른 계정의 행은 읽지도 지우지도 못한다.
 - 올린 파일 내용은 saved_files 표(키 files/{account_id}/{sha256}{확장자}, 같은 내용은 한 번만).
 """
@@ -120,6 +121,11 @@ def list_works(account_id: int, mode: str | None = None) -> list[SavedWork]:
 
 def delete_work(account_id: int, work_id: int) -> None:
     _delete(account_id, work_id)
+
+
+def save_general(account_id: int, sigungu_cd: str, title: str, payload: dict) -> int:
+    """일반인용 예비 확인 결과(app/general/result.payload). 불러오면 일반인용 결과 화면."""
+    return _insert(account_id, "general_check", sigungu_cd, title, json.dumps(payload, ensure_ascii=False), mode="general")
 
 
 # ---------------------------------------------------------------- 공고

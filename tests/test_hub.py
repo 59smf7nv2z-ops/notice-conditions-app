@@ -73,8 +73,8 @@ def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  #
     at = started(GUEST)
     at.button(key="hub-general").click().run()
     at.button(key="g-path-building").click().run()
-    at.text_input(key="g-addr").input("서울 종로구 청운동 12-3").run()
-    at.button(key="g-addr-go").click().run()
+    at.text_input(key="general.check-addr").input("서울 종로구 청운동 12-3").run()
+    at.button(key="general.check-go").click().run()
     assert not at.exception and calls == [{"platGbCd": "0", "bun": "0012", "ji": "0003"}]
     assert any("결과: 해당 가능" in m.value for m in at.markdown) and any("지자체 심사" in i.value for i in at.info)
     assert at.session_state["shared.region"] == {"sigungu_cd": "11110"}
@@ -87,9 +87,9 @@ def test_my_building_explains_bad_address(fakes):  # noqa: F811
     at.session_state["shared.mode"] = "general"
     at.session_state["general.step"] = "my_building"
     at.run()
-    at.text_input(key="g-addr").input("대흥동 10").run()
-    at.button(key="g-addr-go").click().run()
+    at.text_input(key="general.check-addr").input("대흥동 10").run()
+    at.button(key="general.check-go").click().run()
     assert not at.exception and any("여러 곳" in e.value for e in at.error)
-    at.text_input(key="g-addr").input("서울 종로구 자하문로 1").run()  # 도로명, 네이버 지도 키 없음(테스트)
-    at.button(key="g-addr-go").click().run()
+    at.text_input(key="general.check-addr").input("서울 종로구 자하문로 1").run()  # 도로명, 네이버 지도 키 없음(테스트)
+    at.button(key="general.check-go").click().run()
     assert any("네이버 지도 키" in e.value for e in at.error) and "general.check" not in at.session_state

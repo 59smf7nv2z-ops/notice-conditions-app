@@ -108,6 +108,21 @@ def _template_row(aid: int, t: saved.SavedTemplate) -> None:
                     st.rerun()
 
 
+def _general_row(aid: int, w: saved.SavedWork) -> None:
+    with st.container(border=True, key=f"sv-gen-{w.id}"):
+        st.markdown(f"**{w.title}** :blue-badge[일반인용 확인 결과]")
+        st.caption(f"저장 {w.updated_at[:10]}")
+        with st.container(horizontal=True):
+            if st.button("불러오기", key=f"sv-gload-{w.id}", type="primary", icon=":material/play_arrow:"):
+                st.session_state.update({state.MODE: "general", "general.step": "result", "general.loaded": w.payload})
+                st.rerun()
+            with st.popover("삭제", icon=":material/delete:"):
+                st.caption("저장한 결과를 지웁니다. 되돌릴 수 없습니다.")
+                if st.button("삭제", key=f"sv-gdel-{w.id}", type="primary"):
+                    saved.delete_work(aid, w.id)
+                    st.rerun()
+
+
 def render(on_load: OnLoad) -> None:
     """on_load(시군구코드, 공고 ID, 읍·면·동 목록 | None): 그 지역·공고로 작업 화면에 간다."""
     st.subheader("저장된 작업")
@@ -117,7 +132,8 @@ def render(on_load: OnLoad) -> None:
     aid = account.current()["account_id"]
     notices, lists = saved.list_notices(aid), saved.list_building_lists(aid)
     templates = saved.list_templates(aid, "letter") + saved.list_templates(aid, "report")
-    if not notices and not lists and not templates:
+    checks = [w for w in saved.list_works(aid, mode="general") if w.kind == "general_check"]
+    if not notices and not lists and not templates and not checks:
         st.caption("저장한 작업이 아직 없습니다. 위에서 일반인용이나 실무용을 골라 시작하세요.")
         return
     groups: dict[tuple[str, str], list] = defaultdict(list)
@@ -125,7 +141,7 @@ def render(on_load: OnLoad) -> None:
         groups[_group(s.sigungu_cd)].append(("notice", s))
     for item in lists:
         groups[_group(item.sigungu_cd)].append(("list", item))
-    st.markdown(f"##### 저장한 내역 · {len(notices)}개 공고 · {len(lists)}개 건물 목록 · {len(templates)}개 틀")
+    st.markdown(f"##### 저장한 내역 · {len(notices)}개 공고 · {len(lists)}개 건물 목록 · {len(templates)}개 틀 · {len(checks)}개 확인 결과")
     if flash := st.session_state.pop("sv-flash", None):
         st.success(flash)
     for (sido, name), items in sorted(groups.items()):
@@ -136,3 +152,7 @@ def render(on_load: OnLoad) -> None:
         with st.expander(f"안내문·보고서 틀 · {len(templates)}건", expanded=not groups):
             for t in templates:
                 _template_row(aid, t)
+    if checks:
+        with st.expander(f"일반인용 확인 결과 · {len(checks)}건", expanded=not groups):
+            for w in checks:
+                _general_row(aid, w)
