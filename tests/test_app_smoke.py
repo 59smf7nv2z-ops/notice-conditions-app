@@ -110,7 +110,8 @@ def new_app() -> AppTest:
     """로그인한 상태의 앱."""
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["account"] = {"account_id": None, "login_id": "test", "guest": False}
-    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
+    at.session_state["shared.mode"] = "work"  # 셸 C2·W0 모달을 건너뛰고 실무용 '소규모 노후 건축물 검색'(W2-1)
+    at.session_state["home_mode"] = "region"
     return at
 
 
@@ -136,32 +137,23 @@ def metric(at: AppTest, label: str) -> str:
 
 
 def open_home(mode: str | None = "region") -> AppTest:
+    """실무용 처음 화면. mode: 셸 W0 모달에서 고른 카드('region' = W2-1, 'upload' = W1-1). None이면 고르기 전(셸 C2로 돌아간다)."""
     at = new_app()
+    at.session_state["home_mode"] = mode
     at.run()
-    if mode:
-        at.button(key=f"home-pick-{mode}").click().run()
     assert not at.exception
     return at
 
 
-def test_home_choose_one_of_region_or_upload(fakes, wheels):
+def test_home_opens_the_card_picked_in_w0(fakes, wheels):
+    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만, 고르지 않았으면 셸 C2로."""
+    at = open_home("region")
+    assert any(h.value == "소규모 노후 건축물 검색" for h in at.subheader) and list(wheels.shown) == ["home-sido-wheel"]
+    assert not at.get("file_uploader") and not any(b.key.startswith("home-pick-") for b in at.button)
+    at = open_home("upload")
+    assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader) and at.get("file_uploader")
     at = open_home(None)
-    labels = " ".join(b.label for b in at.button)
-    assert "소규모 노후건축물 검색" in labels and "사업 공고문 업로드" in labels and any("또는" in m.value for m in at.markdown)
-    assert not wheels.shown and not at.get("file_uploader")  # 고르기 전에는 둘 다 접혀 있음
-    at.button(key="home-pick-region").click().run()
-    assert list(wheels.shown) == ["home-sido-wheel"]  # 도를 고르기 전에는 시·군·구·군 휠이 없다
-    assert wheels.shown["home-sido-wheel"]["label"] == "도·특별시·광역시"
-    wheels.pick(at, "sido", "경기도")
-    assert "home-city-wheel" in wheels.shown and "home-gu-wheel" not in wheels.shown  # 도 → 시·군이 나온다
-    assert wheels.reveal("city") and not wheels.reveal("sido")  # 다음 휠은 미끄러져 나온다
-    assert not at.get("file_uploader")
-    wheels.shown.clear()
-    at.button(key="home-pick-upload").click().run()  # 다른 쪽을 고르면 바뀐다
-    assert at.get("file_uploader") and not wheels.shown
-    at.button(key="home-pick-upload").click().run()  # 같은 쪽을 다시 누르면 접힘
-    assert not at.get("file_uploader")
-    assert not any(b.label == "조회·판정" for b in at.button) and fakes == [] and not at.exception
+    assert at.session_state["shared.mode"] is None and fakes == []
 
 
 def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):

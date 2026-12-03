@@ -1,8 +1,8 @@
 """소규모 노후건축물 안전점검 지원 대상 선별 — Streamlit 앱.
 
-로그인 전: 랜딩(app/landing.py). 로그인 뒤: 위쪽 용도 전환(app/hub.py, shared.mode) 아래에
-허브 | 일반인용(app/general/) | 실무용 | 저장된 작업(app/saved_view.py).
-실무용 처음 화면(app/home.py): 지역 선택(도·시·구·동, 이름 검색) | 공고문 올리기 → '공고·조례 검색' 버튼 → '후보 건물 찾기'.
+진입·허브 셸(app/entry_shell.py, 늘 맨 위 같은 컴포넌트): 랜딩·인증(C1) → 용도 허브·저장된 이전 작업(C2) → 시작 모달(G0/W0).
+본 작업 화면에서는 같은 셸이 헤더 한 줄로 남는다(제목을 누르면 C2). 그 아래: 일반인용(app/general/) | 실무용 | 전체 관리(app/saved_view.py).
+실무용 처음 화면(app/home.py): 소규모 노후건축물 검색(조례 기준) | 사업 공고문 업로드 → '후보 건물 찾기'.
 실무용 작업 화면: ② 후보 목록·지도(위에 조회 조건 패널, 한 화면) | ③ 안내문 | 상급자 보고서(단계 밖). 좌측 사이드바는 쓰지 않는다.
 지역(구·군)은 처음 화면에서 고르고, 읍·면·동·공고·판정 설정은 ② 위 패널에서 고른다. 공고 분석·조건 검수는 처음 화면에서.
 
@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import account, candidates_view, guest, home, hub, landing, motion, region_picker, report_view, saved_view, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import account, candidates_view, entry_shell, guest, home, motion, region_picker, report_view, saved_view, sidebar, state, tab_letters, tab_region  # noqa: E402
 from app.general import view as general_view  # noqa: E402
 from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
@@ -51,9 +52,18 @@ def _boot(db_file: str) -> bool:
 
 _boot(str(db.db_path()))
 
-# 로그인(또는 게스트로 시작) 전에는 랜딩만 보여 주고 아래의 어떤 기능도 실행하지 않는다
-if account.current() is None:
-    landing.render()
+@st.cache_resource(show_spinner=False)
+def _warn_no_secret() -> bool:
+    """개발자용 안내는 화면이 아니라 서버 로그에 한 번."""
+    if not os.environ.get("APP_SECRET"):
+        logging.getLogger(__name__).warning("APP_SECRET이 설정되지 않아 서버를 다시 켜면 게스트 사용량 식별이 처음부터 다시 시작됩니다.")
+    return True
+
+
+_warn_no_secret()
+
+# 셸은 늘 같은 자리에 먼저 그린다. 로그인 전(C1)·허브(C2)에서는 아래의 어떤 기능도 실행하지 않는다
+if entry_shell.render() != "header":
     st.stop()
 
 # 이번 실행에서 외부 호출(대장·검색·LLM)을 누구 몫으로 셀지
@@ -93,12 +103,14 @@ def work() -> None:
             report_view.render(ctx)
 
 
-hub.top_bar()  # 용도 전환·사용자·로그아웃(늘 위에)
 mode = st.session_state[state.MODE]
+if mode not in state.MODES or (mode == "saved" and not account.is_member()):  # 게스트는 전체 관리가 없다
+    st.session_state[state.MODE] = None
+    st.rerun()
 if mode == "general":
     general_view.render()
 elif mode == "saved":
-    saved_view.render(on_load=home.go_buildings)
+    saved_view.render()
 elif mode == "work":
     # 처음 화면(지역 선택 | 공고문 올리기) → '후보 건물 찾기'로 작업 화면
     stage = st.session_state.setdefault("stage", "home")
@@ -107,13 +119,9 @@ elif mode == "work":
             home.render()
         else:
             work()
-else:
-    hub.render()
 
 st.divider()
 st.caption(
     "조회한 건축물대장과 공고 검색 결과는 앱이 실행되는 컴퓨터(서버)에 저장해, 같은 동·지역을 다시 조회할 때 API를 부르지 않고 씁니다"
     "('대장 다시 조회'·'다시 검색'으로 새로 받기). 화면의 판정 결과는 새로고침하면 사라지며 다시 로그인해야 합니다."
 )
-if not account.is_member() and not os.environ.get("APP_SECRET"):
-    st.caption("APP_SECRET이 설정되지 않아 서버를 다시 켜면 게스트 사용량 식별이 처음부터 다시 시작됩니다.")

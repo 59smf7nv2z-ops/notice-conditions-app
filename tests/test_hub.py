@@ -1,4 +1,4 @@
-"""랜딩 → 허브(일반인용 / 실무용 / 저장된 작업) → 위쪽 상시 전환(app/landing.py, app/hub.py, app/main.py)."""
+"""셸 단계(C1 랜딩 · C2 허브 · 본 작업 헤더)와 셸이 정한 상태로 본 작업 화면이 열리는지(app/entry_shell.py, app/main.py)."""
 
 from streamlit.testing.v1 import AppTest
 
@@ -16,47 +16,37 @@ def started(acc: dict) -> AppTest:
     return at
 
 
-def test_landing_explains_then_offers_login_signup_guest(fakes):  # noqa: F811
-    at = AppTest.from_file(APP, default_timeout=60).run()
-    assert not at.exception
-    assert any("일반인용" in m.value and "실무용" in m.value for m in at.markdown)
-    assert [t.label for t in at.tabs] == ["로그인", "회원가입", "게스트로 이용"]
-    assert not any(b.key == "hub-work" for b in at.button)
-
-
-def test_guest_hub_has_no_saved_works_and_switches_keep_state(fakes):  # noqa: F811
+def test_hub_and_header_stages_draw_no_old_switch(fakes):  # noqa: F811
+    """C2(허브)에서는 셸만 그리고 멈춘다. 본 작업 화면에는 예전 위쪽 라디오·허브 버튼이 없다."""
     at = started(GUEST)
-    assert at.button(key="hub-saved").disabled and any("로그인하면" in c.value for c in at.caption)
-    assert at.radio(key="top-mode").options == ["처음", "일반인용", "실무용"]  # 게스트에게는 '저장된 작업'이 없다
-    at.button(key="hub-work").click().run()
-    assert at.session_state["shared.mode"] == "work" and any(b.key == "home-pick-region" for b in at.button)
-    at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
-    at.session_state["draft_marker"] = "keep"
-    at.radio(key="top-mode").set_value("general").run()
-    assert not at.exception and any(b.key == "g-path-building" for b in at.button)
-    at.radio(key="top-mode").set_value("work").run()  # 돌아오면 고른 지역·세션 값이 그대로
-    assert at.session_state["region"]["sgg"] == "11110" and at.session_state["draft_marker"] == "keep"
+    assert "shared.mode" not in at.session_state or at.session_state["shared.mode"] is None
+    assert not at.radio and not at.button
+    at.session_state["shared.mode"] = "work"
+    at.session_state["home_mode"] = "region"
+    at.run()
+    assert not at.exception and not at.radio and not any(b.key.startswith("hub-") for b in at.button)
+
+
+def test_guest_cannot_stay_on_manage_page(fakes):  # noqa: F811
+    at = started(GUEST)
     at.session_state["shared.mode"] = "saved"  # 게스트가 직접 넣어도 허브로
     at.run()
-    assert at.session_state["shared.mode"] is None and any(b.key == "hub-work" for b in at.button)
+    assert "shared.mode" not in at.session_state or at.session_state["shared.mode"] is None
 
 
-def test_general_paths(fakes):  # noqa: F811
+def test_general_without_path_goes_back_to_hub(fakes):  # noqa: F811
     at = started(GUEST)
-    at.button(key="hub-general").click().run()
-    at.button(key="g-path-support").click().run()
-    assert at.session_state["general.step"] == "support"
-    at.button(key="g-back").click().run()
-    assert at.session_state["general.step"] is None
+    at.session_state["shared.mode"] = "general"
+    at.run()
+    assert "shared.mode" not in at.session_state or at.session_state["shared.mode"] is None
 
 
-def test_member_saved_works_lists_templates_and_routes(fakes, member):  # noqa: F811
+def test_member_template_opens_letters_screen(fakes, member):  # noqa: F811
     tid = saved.save_template(member["account_id"], "letter", "어르신용", "{{지번주소}} 안내")
-    saved.save_template(member["account_id"], "report", "월간", "구조")
     at = started(member)
-    assert at.radio(key="top-mode").options == ["처음", "일반인용", "실무용", "저장된 작업"]
-    at.button(key="hub-saved").click().run()
-    assert any("2개 틀" in m.value for m in at.markdown)
+    at.session_state["shared.mode"] = "saved"  # 셸 S1 '전체 관리'
+    at.run()
+    assert any("1개 틀" in m.value for m in at.markdown)
     at.button(key=f"sv-tload-{tid}").click().run()
     ss = at.session_state
     assert not at.exception and (ss["shared.mode"], ss["stage"], ss["screen"]) == ("work", "work", "letters")
@@ -71,8 +61,9 @@ def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  #
     calls = []
     monkeypatch.setattr(building_api, "fetch_dong", lambda s, b, extra=None, **k: calls.append(extra) or _ledger([_row("p1", "0012", "0003")]))
     at = started(GUEST)
-    at.button(key="hub-general").click().run()
-    at.button(key="g-path-building").click().run()
+    at.session_state["shared.mode"] = "general"  # 셸 G0 '내 건물 확인하기'(G1-1)
+    at.session_state["general.step"] = "my_building"
+    at.run()
     at.text_input(key="general.check-addr").input("서울 종로구 청운동 12-3").run()
     at.button(key="general.check-go").click().run()
     assert not at.exception and calls == [{"platGbCd": "0", "bun": "0012", "ji": "0003"}]

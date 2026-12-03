@@ -1,14 +1,15 @@
-"""로그인·회원가입·게스트 화면(app/account.py). 관할 지자체 선택이 없어야 한다."""
+"""로그인 전 화면(진입·허브 셸 C1). 로그인·가입·동의·게스트 이벤트 처리는 tests/test_entry_shell.py."""
 
+import logging
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from core.store import accounts, db, terms
+from core.store import accounts, db
+from tests.test_entry_shell import send, ss
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
-ALL = {k: t.version for k, t in terms.TERMS.items()}
 
 
 @pytest.fixture(autouse=True)
@@ -17,89 +18,22 @@ def _db(monkeypatch):
     db.migrate()
 
 
-def gate(stage: str = "home") -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.session_state["stage"] = stage
-    at.run()
+def test_logged_out_page_draws_only_the_shell(monkeypatch, caplog):
+    """C1에서는 셸 말고 아무 기능도 그리지 않는다(관할 지자체 선택 없음). APP_SECRET 안내는 화면이 아니라 서버 로그."""
+    monkeypatch.delenv("APP_SECRET", raising=False)
+    with caplog.at_level(logging.WARNING):
+        at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
-    return at
-
-
-def entered(at: AppTest) -> bool:
-    return any(b.key == "hub-work" for b in at.button)  # 로그인 뒤 허브
-
-
-def count_accounts() -> int:
-    with db.connect() as conn:
-        return conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-
-
-def test_login_screen_has_no_jurisdiction_picker():
-    at = gate()
-    labels = [s.label for s in at.selectbox]
-    assert "시·도" not in labels and "시·군·구" not in labels
-    text = " ".join(m.value for m in at.markdown) + " ".join(c.value for c in at.caption)
-    assert "관할" not in text and not entered(at)
-
-
-def test_signup_needs_both_checkboxes_then_logs_in():
-    at = gate()
-    at.text_input(key="signup-id").input("newuser")
-    at.text_input(key="signup-pw").input("pw123456")
-    at.text_input(key="signup-pw2").input("pw123456")
-    at.checkbox(key="agree-privacy").check()
-    at.button(key="signup-submit").click().run()
-    assert at.error and count_accounts() == 0 and not entered(at)
-    at.checkbox(key="agree-service").check()
-    at.button(key="signup-submit").click().run()
-    assert not at.exception and count_accounts() == 1 and entered(at)
-    assert at.session_state["account"]["login_id"] == "newuser" and at.session_state["account"]["guest"] is False
-
-
-def test_signup_password_mismatch():
-    at = gate()
-    at.text_input(key="signup-id").input("newuser")
-    at.text_input(key="signup-pw").input("pw123456")
-    at.text_input(key="signup-pw2").input("pw123457")
-    at.checkbox(key="agree-privacy").check()
-    at.checkbox(key="agree-service").check()
-    at.button(key="signup-submit").click().run()
-    assert any("서로 다릅니다" in e.value for e in at.error) and count_accounts() == 0
-
-
-def test_login_wrong_password_shows_error_then_logout():
-    accounts.create_account("tester", "pw123456", ALL)
-    for stage in ("home", "work"):
-        at = gate(stage)
-        at.text_input(key="login-id").input("tester")
-        at.text_input(key="login-pw").input("wrong-pw")
-        at.button(key="login-submit").click().run()
-        assert at.error and "account" not in at.session_state
-        at.text_input(key="login-pw").input("pw123456")
-        at.button(key="login-submit").click().run()
-        assert not at.exception and at.session_state["account"]["login_id"] == "tester"
-        at.button(key="account-logout").click().run()
-        assert not at.exception and "account" not in at.session_state and not entered(at)
-
-
-def test_guest_enters_without_account():
-    at = gate()
-    at.button(key="guest-enter").click().run()
-    assert not at.exception and entered(at)
-    assert at.session_state["account"] == {"account_id": None, "login_id": None, "guest": True}
+    assert not at.selectbox and not at.button and not at.text_input and not at.tabs
+    assert not any("APP_SECRET" in c.value for c in at.caption)
 
 
 def test_bootstrap_admin_must_consent_first(monkeypatch):
+    """예전 APP_ID 관리자: 첫 로그인 때 셸 로그인 모달 안에서 약관 동의를 마쳐야 들어간다."""
     monkeypatch.setenv("APP_ID", "admin")
     monkeypatch.setenv("APP_PASSWORD", "pw123456")
-    at = gate()
-    at.text_input(key="login-id").input("admin")
-    at.text_input(key="login-pw").input("pw123456")
-    at.button(key="login-submit").click().run()
-    assert not entered(at) and "account" not in at.session_state
-    at.checkbox(key="consent-privacy").check()
-    at.checkbox(key="consent-service").check()
-    at.button(key="consent-submit").click().run()
-    assert not at.exception and entered(at)
-    a = accounts.authenticate("admin", "pw123456")
-    assert accounts.missing_consents(a.id) == []
+    a = accounts.bootstrap_from_env()
+    at = send({"type": "login", "id": "admin", "pw": "pw123456"})
+    assert ss(at, "account") is None and ss(at, "_props")["consent"]["login_id"] == "admin"
+    send({"type": "consent", "agreed": [t["key"] for t in ss(at, "_props")["consent"]["terms"]]}, at=at)
+    assert ss(at, "account")["account_id"] == a.id and accounts.missing_consents(a.id) == []

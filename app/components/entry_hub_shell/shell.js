@@ -1,0 +1,344 @@
+// 진입·허브 셸. 모달·시트 열고 닫기는 여기서만(재실행 없음). 확정 동작만 setTriggerValue('event', {...})로 Python에.
+// 비밀번호는 읽자마자 입력칸을 비우고 변수에도 남기지 않는다. 사용자·저장 값은 textContent로만 넣는다.
+
+const GLOBAL_ID = 'ehs-global';
+const GLOBAL_CSS = `
+html.ehs-full [data-testid="stHeader"], html.ehs-full [data-testid="stToolbar"],
+html.ehs-full [data-testid="stDecoration"], html.ehs-full [data-testid="stStatusWidget"] { display: none !important; }
+html.ehs-full, html.ehs-full body { overflow: hidden !important; }
+`;
+const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ms = (root, name) => reduce() ? 0 : parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0;
+const $ = (el, sel) => el.querySelector(sel);
+const X_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function globalStyle(full) {
+  if (!document.getElementById(GLOBAL_ID)) {
+    const s = document.createElement('style');
+    s.id = GLOBAL_ID; s.textContent = GLOBAL_CSS;
+    document.head.appendChild(s);
+  }
+  document.documentElement.classList.toggle('ehs-full', full);
+}
+
+// ── Python으로 ──────────────────────────────────────────────
+function send(root, ev, btn) {
+  if (root._busy != null) return false;
+  root._busy = root._seq;
+  root._busyBtn = btn || null;
+  if (btn) { btn.disabled = true; btn.classList.add('loading'); }
+  clearTimeout(root._busyTimer);
+  root._busyTimer = setTimeout(() => clearBusy(root), 15000);  // 응답이 끝내 안 오면 다시 누를 수 있게
+  root._set('event', { ...ev, seq: root._seq });
+  return true;
+}
+
+function clearBusy(root) {
+  clearTimeout(root._busyTimer);
+  root._busy = null;
+  const b = root._busyBtn;
+  if (b) { b.disabled = false; b.classList.remove('loading'); }
+  root._busyBtn = null;
+}
+
+// ── 모달 ────────────────────────────────────────────────────
+function termsBlock(list, prefix) {
+  const box = el('div', 'terms');
+  for (const t of list) {
+    const wrap = el('div', 'term');
+    const body = el('pre', 'term-body', t.body);
+    body.tabIndex = 0;
+    body.setAttribute('aria-label', `${t.title} 본문`);
+    const lab = el('label', 'term-check');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.name = 'agree'; cb.value = t.key; cb.id = `${prefix}-${t.key}`;
+    const txt = el('span', null, `${t.title}에 동의합니다 (필수)`);
+    txt.appendChild(el('small', null, `버전 ${t.version}`));
+    lab.append(cb, txt);
+    wrap.append(body, lab);
+    box.appendChild(wrap);
+  }
+  return box;
+}
+
+function fill(root, name) {
+  const body = $(root, '.m-body');
+  const tpl = $(root, `template[data-modal="${name}"]`);
+  body.replaceChildren(tpl.content.cloneNode(true));
+  const d = root._data;
+  if (name === 'signup') $(body, '.terms').replaceWith(termsBlock(d.terms || [], 'su'));
+  if (name === 'consent' && d.consent) {
+    $(body, '.c-id').textContent = d.consent.login_id;
+    $(body, '.terms').replaceWith(termsBlock(d.consent.terms, 'cs'));
+  }
+  const m = $(root, '.modal');
+  m.classList.toggle('wide', name === 'signup' || name === 'consent');
+  m.setAttribute('aria-label', $(body, 'h2').textContent);
+  wire(root, name, body);
+}
+
+function focusFirst(m) {
+  const f = m.querySelector('input, .route, form .btn');
+  (f || $(m, '.x')).focus({ preventScroll: true });
+}
+
+function openModal(root, name, origin) {
+  const m = $(root, '.modal'), scrim = $(root, '.scrim');
+  closeSheet(root, true);
+  fill(root, name);
+  root._modal = { name, origin: origin || null };
+  m.hidden = false; scrim.hidden = false;
+  m.style.transition = 'none'; m.style.transform = ''; m.style.opacity = '';
+  requestAnimationFrame(() => scrim.classList.add('on'));
+  const dur = ms(root, '--morph');
+  if (!origin || !dur || !origin.isConnected) { focusFirst(m); return; }
+  const a = origin.getBoundingClientRect(), b = m.getBoundingClientRect();
+  m.classList.add('morphing');   // 버튼 사각형에서 출발: 속 내용은 다 펼친 뒤 보인다
+  m.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`;
+  m.getBoundingClientRect();
+  m.style.transition = `transform ${dur}ms var(--ease)`;
+  m.style.transform = '';
+  const done = () => { m.classList.remove('morphing'); focusFirst(m); };
+  m.addEventListener('transitionend', done, { once: true });
+  setTimeout(() => m.classList.contains('morphing') && done(), dur + 80);
+}
+
+function hideModal(root) {
+  const m = $(root, '.modal'), scrim = $(root, '.scrim');
+  m.hidden = true; scrim.hidden = true;
+  m.classList.remove('morphing'); m.style.transition = 'none'; m.style.transform = ''; m.style.opacity = '';
+  $(root, '.m-body').replaceChildren();
+  root._modal = null;
+}
+
+function closeModal(root) {
+  // (X)·흐린 배경: 원래 버튼 자리로 줄어들며 닫힌다
+  const mod = root._modal;
+  if (!mod || root._busy != null) return;
+  const m = $(root, '.modal'), scrim = $(root, '.scrim');
+  const o = mod.origin, dur = ms(root, '--morph');
+  scrim.classList.remove('on');
+  if (!o || !o.isConnected || !dur || !o.offsetParent) {
+    hideModal(root); if (o && o.isConnected) o.focus({ preventScroll: true }); return;
+  }
+  const a = o.getBoundingClientRect(), b = m.getBoundingClientRect();
+  m.classList.add('morphing');
+  m.style.transition = `transform ${dur}ms var(--ease)`;
+  m.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`;
+  setTimeout(() => { hideModal(root); o.focus({ preventScroll: true }); }, dur);
+}
+
+function collapseModal(root) {
+  // 인증 성공·화면 이동: 모달이 제자리에서 줄며 사라지고 다음 화면이 들어온다
+  if (!root._modal) return;
+  const m = $(root, '.modal'), scrim = $(root, '.scrim'), dur = ms(root, '--collapse');
+  root._modal = null;
+  scrim.classList.remove('on');
+  if (!dur) { hideModal(root); return; }
+  m.style.transition = `transform ${dur}ms cubic-bezier(0.4, 0, 1, 1), opacity ${dur}ms ease-in`;
+  m.style.transform = 'scale(0.92)'; m.style.opacity = '0';
+  setTimeout(() => { if (!root._modal) hideModal(root); }, dur);
+}
+
+function setError(root, text) {
+  const e = root.querySelector('.m-body .err');
+  if (e) e.textContent = text || '';
+}
+
+function wire(root, name, body) {
+  const form = $(body, 'form');
+  const val = (n) => form.elements.namedItem(n);
+  if (name === 'login') form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = val('id').value.trim(), pw = val('pw');
+    if (!id || !pw.value) { setError(root, 'ID와 비밀번호를 입력하세요.'); (id ? pw : val('id')).focus(); return; }
+    setError(root, '');
+    const ev = { type: 'login', id, pw: pw.value };
+    pw.value = '';
+    send(root, ev, $(form, 'button[type=submit]'));
+  });
+  if (name === 'signup' || name === 'consent') form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const agreed = [...form.querySelectorAll('input[name=agree]:checked')].map((c) => c.value);
+    const all = form.querySelectorAll('input[name=agree]').length;
+    if (name === 'consent') {
+      if (agreed.length < all) { setError(root, '필수 약관에 모두 동의해야 합니다.'); return; }
+      send(root, { type: 'consent', agreed }, $(form, 'button[type=submit]'));
+      return;
+    }
+    const id = val('id').value.trim(), pw = val('pw'), pw2 = val('pw2');
+    if (!id || !pw.value || !pw2.value) { setError(root, 'ID와 비밀번호, 비밀번호 확인을 모두 입력하세요.'); return; }
+    if (agreed.length < all) { setError(root, '필수 약관에 동의해야 합니다.'); return; }
+    setError(root, '');
+    const ev = { type: 'signup', id, pw: pw.value, pw2: pw2.value, agreed };
+    pw.value = ''; pw2.value = '';
+    send(root, ev, $(form, 'button[type=submit]'));
+  });
+  if (name === 'guest') form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    send(root, { type: 'guest' }, $(form, 'button[type=submit]'));
+  });
+  body.querySelectorAll('.route').forEach((b) => b.addEventListener('click', () => send(root, { type: 'route', to: b.dataset.to }, b)));
+}
+
+// ── S1 시트 ─────────────────────────────────────────────────
+function openSheet(root) {
+  const s = $(root, '.s1'), scrim = $(root, '.scrim');
+  s.classList.add('open'); s.classList.remove('hinting');
+  $(s, '.s1-hint').hidden = true;
+  $(s, '.s1-bar').setAttribute('aria-expanded', 'true');
+  scrim.hidden = false; requestAnimationFrame(() => scrim.classList.add('on'));
+  root._sheet = true;
+}
+
+function closeSheet(root, quiet) {
+  const s = $(root, '.s1');
+  if (!root._sheet) return;
+  root._sheet = false;
+  s.classList.remove('open');
+  $(s, '.s1-bar').setAttribute('aria-expanded', 'false');
+  s.querySelectorAll('.row.confirming').forEach((r) => unconfirm(r));
+  if (!quiet) {
+    const scrim = $(root, '.scrim');
+    scrim.classList.remove('on');
+    setTimeout(() => { if (!root._sheet && !root._modal) scrim.hidden = true; }, ms(root, '--morph'));
+  }
+}
+
+function unconfirm(row) {
+  row.classList.remove('confirming');
+  row.querySelector('.confirm').hidden = true;
+  row.querySelector('.main').hidden = false;
+  row.querySelector('.quick').hidden = false;
+}
+
+function rowEl(root, r) {
+  const li = el('li', 'row');
+  li.dataset.id = r.id;
+  const del = el('button', 'del');
+  del.type = 'button'; del.innerHTML = X_ICON; del.setAttribute('aria-label', `${r.title} 삭제`);
+  const main = el('button', 'main');
+  main.type = 'button';
+  main.append(el('span', 'r-meta', `${r.when} · ${r.region}`), el('span', 'r-title', r.title), el('span', 'r-kind', r.kind));
+  main.addEventListener('click', () => send(root, { type: 'open', id: r.id, action: 'load' }, null));
+  const quick = el('div', 'quick');
+  for (const a of r.actions) {
+    const c = el('button', 'chip', a.label);
+    c.type = 'button';
+    c.addEventListener('click', () => send(root, { type: 'open', id: r.id, action: a.id }, c));
+    quick.appendChild(c);
+  }
+  const conf = el('div', 'confirm');
+  conf.hidden = true;
+  const yes = el('button', 'chip danger', '삭제'), no = el('button', 'chip', '취소');
+  yes.type = no.type = 'button';
+  conf.append(el('span', 'confirm-q', '삭제할까요?'), yes, no);
+  del.addEventListener('click', () => {  // 바로 지우지 않고 행 안에서 한 번 더 묻는다
+    if (li.classList.contains('confirming')) { unconfirm(li); return; }
+    li.classList.add('confirming'); main.hidden = true; quick.hidden = true; conf.hidden = false; no.focus();
+  });
+  no.addEventListener('click', () => { unconfirm(li); del.focus(); });
+  yes.addEventListener('click', () => send(root, { type: 'delete', id: r.id }, yes));
+  li.append(del, main, quick, conf);
+  return li;
+}
+
+function renderSheet(root, d) {
+  const s = $(root, '.s1');
+  const guest = !d.user || d.user.guest;
+  s.classList.toggle('locked', guest);
+  $(s, '.s1-bar').setAttribute('aria-disabled', guest ? 'true' : 'false');
+  if (guest) { closeSheet(root); return; }
+  const rows = d.saved || [];
+  $(s, '.s1-count').textContent = rows.length ? `${rows.length}건` : '';
+  $(s, '.s1-flash').textContent = d.flash || '';
+  const sig = JSON.stringify(rows);
+  if (root._rowsSig !== sig) {
+    root._rowsSig = sig;
+    $(s, '.s1-list').replaceChildren(...rows.map((r) => rowEl(root, r)));
+  }
+  $(s, '.s1-empty').hidden = rows.length > 0;
+}
+
+// ── 한 번만: 고정 요소 이벤트 ───────────────────────────────
+function mountOnce(root) {
+  if (root._mounted) return;
+  root._mounted = true;
+  root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(root, b.dataset.open, b)));
+  $(root, '.x').addEventListener('click', () => closeModal(root));
+  $(root, '.scrim').addEventListener('click', () => (root._modal ? closeModal(root) : closeSheet(root)));
+  $(root, '.brand').addEventListener('click', () => { if (root._stage === 'header') send(root, { type: 'home' }); });
+  $(root, '.who-act').addEventListener('click', (e) => send(root, { type: e.currentTarget.dataset.act }, e.currentTarget));
+  root.querySelectorAll('.s1 [data-act]').forEach((b) => b.addEventListener('click', () => send(root, { type: b.dataset.act }, b)));
+  $(root, '.s1-bar').addEventListener('click', () => {
+    const s = $(root, '.s1');
+    if (s.classList.contains('locked')) {
+      const h = $(s, '.s1-hint');
+      h.hidden = !h.hidden; s.classList.toggle('hinting', !h.hidden);
+      return;
+    }
+    root._sheet ? closeSheet(root) : openSheet(root);
+  });
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const c = root.querySelector('.row.confirming');
+      if (c) { unconfirm(c); return; }
+      if (root._modal) closeModal(root); else if (root._sheet) closeSheet(root);
+      return;
+    }
+    if (e.key !== 'Tab' || !root._modal) return;
+    const f = [...$(root, '.modal').querySelectorAll('button, input, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1], at = root.getRootNode().activeElement;
+    if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+  });
+}
+
+export default function (component) {
+  const { data, parentElement, setTriggerValue } = component;
+  const root = parentElement.querySelector('.ehs');
+  root._set = setTriggerValue;
+  root._data = data;
+  mountOnce(root);
+
+  const fresh = data.seq !== root._seq;  // Python이 이벤트를 하나 처리했다
+  root._seq = data.seq;
+  if (fresh) clearBusy(root);
+
+  const prev = root._stage;
+  root._stage = data.stage;
+  root.dataset.stage = data.stage;
+  globalStyle(data.stage !== 'header');
+
+  const u = data.user;
+  $(root, '.who-name').textContent = u ? (u.guest ? '게스트' : `${u.name}님`) : '';
+  const act = $(root, '.who-act');
+  act.textContent = u && u.guest ? '로그인' : '로그아웃';
+  act.dataset.act = u && u.guest ? 'to_login' : 'logout';
+
+  if (prev && prev !== data.stage) {
+    closeSheet(root, true);
+    if (root._modal) collapseModal(root);
+    else { $(root, '.scrim').classList.remove('on'); $(root, '.scrim').hidden = true; }
+  }
+  if (data.stage === 'C2') renderSheet(root, data);
+
+  if (data.stage === 'C1' && fresh) {
+    if (data.consent) {
+      if (root._modal) { fill(root, 'consent'); root._modal.name = 'consent'; focusFirst($(root, '.modal')); }
+      else openModal(root, 'consent', null);
+    } else if (data.open && !root._modal) {
+      openModal(root, data.open, root.querySelector(`[data-open="${data.open}"]`));
+    }
+    if (data.error && root._modal) setError(root, data.error.text);
+  }
+  if (data.stage === 'C1' && !root._modal && data.consent && !fresh && prev === undefined) openModal(root, 'consent', null);
+}

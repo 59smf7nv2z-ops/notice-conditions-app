@@ -16,17 +16,6 @@ from core import ordinances
 from core.conditions import bound_text
 from core.ordinances import OrdinanceConditions
 
-HERO = """
-<div style="padding:24px 0 0 0">
-  <h1 style="font-size:2.3rem;font-weight:800;line-height:1.25;margin:0 0 10px 0;padding:0">소규모 노후건축물<br>안전점검 지원 대상 찾기</h1>
-  <p style="font-size:1.05rem;opacity:0.82;max-width:760px;margin:0">
-    지역을 고르면 그 지역 조례 기준으로, 공고문을 올리면 그 공고 조건으로 건축물대장에서 대상 건물을 골라 드립니다.
-    결과는 '자격 후보'이며 최종 선정은 담당자·위원회가 합니다.
-  </p>
-</div>
-"""
-
-
 def _go(section: str) -> None:
     st.session_state[state.MODE] = "work"
     st.session_state["stage"] = "work"
@@ -34,12 +23,14 @@ def _go(section: str) -> None:
     st.rerun()
 
 
-def go_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None = None) -> None:
-    """저장된 공고(·건물 목록)로 검색·검수 없이 건물 조회 화면으로 간다. 읍·면·동은 건물 목록에 있던 것만(없으면 직접 고른다)."""
+def select_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None = None, screen: str = "region") -> None:
+    """저장된 공고(·건물 목록)로 검색·검수 없이 작업 화면(screen)에 갈 상태만 만든다(다시 실행은 부르는 쪽).
+
+    읍·면·동은 건물 목록에 있던 것만(없으면 직접 고른다)."""
     region_picker.select(sgg, dongs=dongs)
     if notice_id:
         st.session_state["pending_notice"] = ([sgg], notice_id)
-    _go("region")
+    st.session_state.update({state.MODE: "work", "stage": "work", "screen": screen})
 
 
 _bound = bound_text
@@ -122,86 +113,7 @@ def review_editor(sgg: str | None) -> None:
 
 
 MODE_KEY = "home_mode"  # None | "region" | "upload"
-CHOICES = {
-    "region": (":material/location_on:", "소규모 노후건축물 검색", "지역을 고르면 조례 기준으로 대상 건물을 찾습니다"),
-    "upload": (":material/upload_file:", "사업 공고문 업로드", "가진 공고 파일에서 조건과 지역을 뽑아 그 기준으로 찾습니다"),
-}
-
-# 고르기 카드 + 펼침 애니메이션. 펼친 칸은 처음 그려질 때만 내려오며 나타난다(같은 칸 안의 조작에는 다시 움직이지 않음)
-CSS = """
-<style>
-@keyframes home-drop {
-  from { opacity: 0; transform: translateY(-14px) scaleY(0.96); clip-path: inset(0 0 100% 0); }
-  to   { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
-}
-[class*="st-key-home-pick-"] button {
-  min-height: 112px; width: 100%; padding: 18px 22px; border-radius: 14px;
-  justify-content: flex-start; text-align: left; white-space: normal;
-  transition: box-shadow .18s var(--m-ease), border-color .18s var(--m-ease), background-color .18s var(--m-ease);
-}
-[class*="st-key-home-pick-"] button p { font-size: 1.05rem; line-height: 1.45; }
-[class*="st-key-home-pick-"] button div, [class*="st-key-home-pick-"] button p {
-  white-space: normal; overflow: visible; text-overflow: clip; text-align: left;
-}
-[class*="st-key-home-pick-"] button:hover { box-shadow: 0 6px 18px rgba(0,0,0,.14); }
-[class*="st-key-home-pick-"] button::after {
-  content: "expand_more"; content: "expand_more" / ""; /* 아이콘 글자는 화면낭독기 이름에서 뺀다(구형 브라우저는 앞 줄) */
-  font-family: "Material Symbols Rounded"; font-size: 1.6rem; margin-left: auto; padding-left: 12px;
-  transition: transform var(--m-panel) var(--m-ease);
-}
-[class*="st-key-home-pick-"] button p { word-break: keep-all; overflow-wrap: break-word; }
-[class*="st-key-home-pick-"] button > div { justify-content: flex-start; flex: 1 1 auto; min-width: 0; }
-/* 가운데 '또는'은 글자 폭만큼만 차지하고, 두 카드가 나머지를 나눈다. 폭이 좁으면 위아래로 쌓는다(창 크기가 아니라 칸 폭 기준) */
-.st-key-home-choices { container-type: inline-size; }
-.st-key-home-choices [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {
-  flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
-}
-.st-key-home-choices [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:not(:nth-child(2)) {
-  flex: 1 1 0 !important; width: auto !important; min-width: 0 !important;
-}
-@container (max-width: 680px) {
-  .st-key-home-choices [data-testid="stHorizontalBlock"] { flex-direction: column; align-items: stretch; }
-  .st-key-home-choices [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { width: 100% !important; flex: 0 0 auto !important; }
-  .st-key-home-choices .home-or { height: auto; padding: 2px 0; }
-}
-.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.home-or { display: flex; align-items: center; justify-content: center; height: 112px; }
-.home-or span { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: .95rem;
-  white-space: nowrap; word-break: keep-all; writing-mode: horizontal-tb;
-  background: rgba(127,127,127,.14); }
-.st-key-home-panel-region, .st-key-home-panel-upload {
-  animation: home-drop var(--m-panel) var(--m-ease) backwards; transform-origin: top center;
-}
-@media (max-width: 640px) { .home-or { height: auto; padding: 2px 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .st-key-home-panel-region, .st-key-home-panel-upload { animation: view-fade 160ms ease-out backwards; }
-  [class*="st-key-home-pick-"] button, [class*="st-key-home-pick-"] button::after { transition: none; }
-}
-</style>
-"""
-
-
-def _pick(mode: str) -> None:
-    st.session_state[MODE_KEY] = None if st.session_state.get(MODE_KEY) == mode else mode  # 다시 누르면 접기
-
-
-def choice_buttons() -> str | None:
-    mode = st.session_state.get(MODE_KEY)
-    st.markdown(CSS, unsafe_allow_html=True)
-    if mode:  # 고른 카드의 화살표를 뒤집는다(버튼은 화면에 남아 있어 회전이 부드럽게 보인다)
-        st.markdown(f"<style>.st-key-home-pick-{mode} button::after{{transform:rotate(180deg)}}</style>", unsafe_allow_html=True)
-    left, mid, right = st.container(key="home-choices").columns([10, 2, 10], vertical_alignment="center")
-    for col, m in ((left, "region"), (right, "upload")):
-        icon, title, desc = CHOICES[m]
-        col.button(
-            f"**{title}**  \n{desc}", key=f"home-pick-{m}", icon=icon, on_click=_pick, args=(m,),
-            type="primary" if mode == m else "secondary", use_container_width=True,
-        )
-    mid.markdown('<div class="home-or"><span>또는</span></div>', unsafe_allow_html=True)
-    # Streamlit 버튼에는 aria-expanded를 달 수 없어, 펼침 상태를 화면낭독기에 상태 문구로 알린다(늘 같은 자리에 두고 글만 바꾼다)
-    said = f"{CHOICES[mode][1]} 칸을 펼쳤습니다. 카드 아래에서 이어서 고르세요." if mode else ""
-    st.markdown(f'<p class="sr-only" role="status" aria-live="polite">{said}</p>', unsafe_allow_html=True)
-    return mode
+TITLES = {"region": "소규모 노후 건축물 검색", "upload": "사업 공고 직접 업로드"}  # 셸 W0 모달 카드와 같은 이름
 
 
 REVIEW_FIRST = "먼저 위 ② 조건 검수에서 원문과 대조하고 '검수 완료로 저장'을 누르세요."
@@ -267,13 +179,16 @@ def _upload_panel() -> None:
 
 
 def render() -> None:
-    st.markdown(HERO, unsafe_allow_html=True)
     ss = st.session_state
+    mode = ss.get(MODE_KEY)
+    if mode not in TITLES:  # 시작 카드는 셸 W0 모달에서 고른다
+        ss[state.MODE] = None
+        st.rerun()
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
     nav = {2: lambda: ss.update(stage="work", screen="region"),
            3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None
     motion.step_bar("home", nav=nav)
-    mode = choice_buttons()
+    st.subheader(TITLES[mode])
     if mode == "region":
         _region_panel()
     elif mode == "upload":

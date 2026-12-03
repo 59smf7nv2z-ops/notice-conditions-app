@@ -93,7 +93,8 @@ def test_member_saves_and_loads_from_saved_works(found, member):  # noqa: F811
     (w,) = saved.list_works(member["account_id"], mode="general")
     assert w.kind == "general_check" and w.sigungu_cd == "11110" and "해당 가능" in w.title
 
-    at.radio(key="top-mode").set_value("saved").run()
+    at.session_state["shared.mode"] = "saved"  # 셸 S1 '전체 관리'
+    at.run()
     at.button(key=f"sv-gload-{w.id}").click().run()
     assert not at.exception and at.session_state["shared.mode"] == "general" and at.session_state["general.step"] == "result"
     assert any("저장한 확인 결과" in h.value for h in at.subheader)
@@ -107,8 +108,13 @@ def test_region_and_address_survive_mode_switch(fakes):  # noqa: F811
     at.session_state["general.step"] = "my_building"
     at.run()
     at.text_input(key="general.check-addr").input("종로구 청운동 1").run()
-    at.radio(key="top-mode").set_value("work").run()
-    at.radio(key="top-mode").set_value("general").run()
+    at.session_state["shared.mode"] = None  # 셸 제목 → C2(일반인 위젯을 그리지 않는 실행)
+    at.run()
+    at.session_state["shared.mode"] = "work"
+    at.session_state["home_mode"] = "region"
+    at.run()
+    at.session_state["shared.mode"] = "general"
+    at.run()
     assert at.text_input(key="general.check-addr").value == "종로구 청운동 1"
     at.session_state["general.step"] = "support"
     at.run()
