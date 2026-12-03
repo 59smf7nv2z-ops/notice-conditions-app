@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -31,7 +32,14 @@ def _isolate_app_data(tmp_path, monkeypatch):
     monkeypatch.setenv("NAVER_MAP_KEY_ID", "")  # 실제 .env의 네이버 지도 키로 테스트가 외부를 부르지 않게
     monkeypatch.setenv("NAVER_MAP_KEY_SECRET", "")
     monkeypatch.setenv("LLM_USAGE_LOG", str(tmp_path / "llm_usage.csv"))  # 실제 data/logs에 쓰지 않게
-    monkeypatch.setenv("DATABASE_URL", "")  # .env에 실제 접속 주소가 있어도 테스트는 쓰지 않는다(PostgreSQL 시험은 따로)
+    # .env에 실제 접속 주소가 있어도 테스트는 쓰지 않는다. TEST_DATABASE_URL(시험용 빈 PostgreSQL)을 주면 그 DB로 돌린다
+    pg = os.environ.get("TEST_DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_URL", pg)
+    if pg:
+        import psycopg
+
+        with psycopg.connect(pg, autocommit=True) as conn:  # 테스트마다 빈 DB에서
+            conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     empty = tmp_path / "notices"
     empty.mkdir()
     monkeypatch.setattr(notices, "NOTICE_DIR", empty)  # 저장소가 추적하는 공고 JSON은 없다(README뿐)

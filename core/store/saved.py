@@ -58,14 +58,12 @@ def _summary(n: NoticeConditions) -> tuple[str, str]:
 
 
 def _store_file(account_id: int, name: str, data: bytes) -> tuple[str, str]:
-    """(상대 경로, sha256)."""
+    """(파일 키, sha256). 내용은 saved_files 표에 둔다(DATABASE_URL이면 PostgreSQL에 함께 남는다)."""
     sha = hashlib.sha256(data).hexdigest()
-    rel = Path("files") / str(account_id) / f"{sha}{Path(name).suffix.lower()[:10]}"
-    path = db.data_dir() / rel
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    return rel.as_posix(), sha
+    rel = (Path("files") / str(account_id) / f"{sha}{Path(name).suffix.lower()[:10]}").as_posix()
+    with db.connect() as conn:
+        conn.execute("INSERT INTO saved_files (path, data) VALUES (?, ?) ON CONFLICT (path) DO NOTHING", (rel, data))
+    return rel, sha
 
 
 # ---------------------------------------------------------------- 공고
@@ -78,10 +76,10 @@ def save_notice(account_id: int, notice: NoticeConditions, file: tuple[str, byte
     with db.connect() as conn:
         cur = conn.execute(
             "INSERT INTO saved_notices (account_id, sigungu_cd, title, notice_json, file_name, file_path, file_sha256, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (account_id, sgg, title, notice.model_dump_json(), name, rel, sha, now, now),
         )
-    return cur.lastrowid
+        return cur.fetchone()[0]
 
 
 def list_notices(account_id: int) -> list[SavedNotice]:
@@ -106,9 +104,12 @@ def notice_file(account_id: int, notice_row_id: int) -> tuple[str, bytes] | None
     with db.connect() as conn:
         r = conn.execute("SELECT file_name, file_path FROM saved_notices WHERE id = ? AND account_id = ?",
                          (notice_row_id, account_id)).fetchone()
+        f = conn.execute("SELECT data FROM saved_files WHERE path = ?", (r["file_path"],)).fetchone() if r and r["file_path"] else None
     if not r or not r["file_path"]:
         return None
-    path = db.data_dir() / r["file_path"]
+    if f:
+        return r["file_name"], bytes(f["data"])
+    path = db.data_dir() / r["file_path"]  # 표가 생기기 전에 디스크에 저장한 파일
     return (r["file_name"], path.read_bytes()) if path.exists() else None
 
 
@@ -120,6 +121,8 @@ def delete_notice(account_id: int, notice_row_id: int) -> None:
             return
         conn.execute("DELETE FROM saved_notices WHERE id = ? AND account_id = ?", (notice_row_id, account_id))
         still = r["file_path"] and conn.execute("SELECT 1 FROM saved_notices WHERE file_path = ?", (r["file_path"],)).fetchone()
+        if r["file_path"] and not still:
+            conn.execute("DELETE FROM saved_files WHERE path = ?", (r["file_path"],))
     if r["file_path"] and not still:
         (db.data_dir() / r["file_path"]).unlink(missing_ok=True)
 
@@ -135,10 +138,10 @@ def save_building_list(account_id: int, sigungu_cd: str, label: str, basis: str,
     with db.connect() as conn:
         cur = conn.execute(
             "INSERT INTO saved_building_lists (account_id, sigungu_cd, label, basis, notice_id, bjdong_cds_json, pks_json, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (account_id, sigungu_cd, label, basis, notice_id, json.dumps(list(bjdong_cds)), json.dumps(list(pks)), now, now),
         )
-    return cur.lastrowid
+        return cur.fetchone()[0]
 
 
 def list_building_lists(account_id: int) -> list[SavedList]:

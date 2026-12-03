@@ -79,13 +79,13 @@ def _insert_consents(conn: sqlite3.Connection, account_id: int, keys: list[str])
 
 def _insert_account(conn: sqlite3.Connection, login_id: str, password: str) -> Account:
     try:
-        cur = conn.execute(
-            "INSERT INTO accounts (login_id, password_hash, created_at) VALUES (?, ?, ?)",
+        new_id = conn.execute(
+            "INSERT INTO accounts (login_id, password_hash, created_at) VALUES (?, ?, ?) RETURNING id",
             (login_id, hash_password(password), db.now()),
-        )
-    except sqlite3.IntegrityError as e:
+        ).fetchone()[0]
+    except db.IntegrityError as e:
         raise AccountError("이미 있는 ID입니다. 다른 ID를 써 주세요.") from e
-    return _row(conn.execute("SELECT * FROM accounts WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return _row(conn.execute("SELECT * FROM accounts WHERE id = ?", (new_id,)).fetchone())
 
 
 def create_account(login_id: str, password: str, agreed: dict[str, str]) -> Account:

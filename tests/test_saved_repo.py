@@ -25,13 +25,16 @@ def test_notice_save_list_update_delete_with_file(two):
     assert row.id == nid and row.sigungu_cd == "11110" and row.title == "소규모 노후건축물 안전점검" and row.file_name == "공고문.HWPX"
     assert row.notice.min_years == 30
     assert saved.notice_file(a, nid) == ("공고문.HWPX", b"PK-fake")
-    files = list((db.data_dir() / "files" / str(a)).iterdir())
-    assert len(files) == 1 and files[0].suffix == ".hwpx"
+    with db.connect() as conn:  # 파일 내용은 DB(saved_files)에 둔다(PostgreSQL을 쓰면 함께 남게)
+        keys = [r["path"] for r in conn.execute("SELECT path FROM saved_files")]
+    assert len(keys) == 1 and keys[0].endswith(".hwpx")
     saved.update_notice(a, nid, notice().model_copy(update={"min_years": 40, "program_name": "바뀐 이름"}))
     (row,) = saved.list_notices(a)
     assert row.notice.min_years == 40 and row.title == "바뀐 이름" and row.updated_at >= row.created_at
     saved.delete_notice(a, nid)
-    assert saved.list_notices(a) == [] and not files[0].exists()
+    assert saved.list_notices(a) == []
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM saved_files").fetchone()[0] == 0
 
 
 def test_shared_file_kept_until_last_row(two):
@@ -90,3 +93,17 @@ def test_account_delete_cascades(two):
         counts = [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                   for t in ("saved_notices", "saved_building_lists", "templates", "consents")]
     assert counts == [0, 0, 0, 2]  # 남은 동의 2건은 bob1 것
+
+
+def test_legacy_file_on_disk_still_readable(two):
+    """saved_files 표가 생기기 전에 디스크에 저장한 공고 파일도 읽는다."""
+    a, _ = two
+    nid = saved.save_notice(a, notice(), ("옛.pdf", b"old"))
+    with db.connect() as conn:
+        (rel,) = conn.execute("SELECT file_path FROM saved_notices WHERE id = ?", (nid,)).fetchone()
+        conn.execute("DELETE FROM saved_files WHERE path = ?", (rel,))
+    (db.data_dir() / rel).parent.mkdir(parents=True, exist_ok=True)
+    (db.data_dir() / rel).write_bytes(b"old")
+    assert saved.notice_file(a, nid) == ("옛.pdf", b"old")
+    saved.delete_notice(a, nid)
+    assert not (db.data_dir() / rel).exists()

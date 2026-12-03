@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 from contextvars import ContextVar
 
 from core.store import db
@@ -46,10 +45,10 @@ def record(kind: str, amount: int = 1) -> None:
         with db.connect() as conn:
             conn.execute(
                 "INSERT INTO usage_daily (subject, day, kind, amount) VALUES (?, ?, ?, ?) "
-                "ON CONFLICT (subject, day, kind) DO UPDATE SET amount = amount + excluded.amount",
+                "ON CONFLICT (subject, day, kind) DO UPDATE SET amount = usage_daily.amount + excluded.amount",  # PostgreSQL은 표 이름 한정이 필요
                 (who, db.today(), kind, amount),
             )
-    except sqlite3.Error:  # 사용량 기록 때문에 조회·추출이 멈추지 않게
+    except db.Error:  # 사용량 기록 때문에 조회·추출이 멈추지 않게
         log.warning("사용량을 기록하지 못했습니다(%s)", kind, exc_info=True)
 
 

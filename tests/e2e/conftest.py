@@ -39,6 +39,8 @@ def _serve(data: Path, port: int):
         "APP_DATA_DIR": str(data), "APP_DB_PATH": str(data / "app.db"), "APP_CACHE_DIR": str(data / "cache"),
         "APP_NOTICES_DIR": str(data / "notices"), "LLM_USAGE_LOG": str(data / "llm_usage.csv"),
         "LLM_PROVIDER": "mock", "APP_SECRET": "e2e-secret", "APP_ID": "", "APP_PASSWORD": "",
+        # .env의 실제 DATABASE_URL은 쓰지 않는다. 시험용 빈 PostgreSQL로 돌리려면 E2E_DATABASE_URL
+        "DATABASE_URL": os.environ.get("E2E_DATABASE_URL", ""),
         "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
     }
     log = open(data / "server.log", "w")  # noqa: SIM115 - 서버가 끝날 때까지 연다

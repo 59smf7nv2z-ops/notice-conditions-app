@@ -228,6 +228,7 @@ cp .env.example .env
 - HWP 보고서 단계는 `tests/fixtures/report_template.hwp`(개인정보 없는 견본)가 있을 때만 돕니다(`tests/fixtures/README.md`).
 - 실제 LLM으로 보고서 틀 채우기 확인(비용 발생): `.venv/bin/python -m pytest -m live tests/test_report_template.py -k real_llm`
 - 로컬 완료 점검(LLM 고지·비밀값·환경변수 설명·Dockerfile): `tests/test_local_ready.py`(기본 실행에 포함)
+- PostgreSQL(`DATABASE_URL`)로 시험: 빈 시험용 DB 주소를 `TEST_DATABASE_URL`에 주면 단위 테스트가 그 DB로 돈다(테스트마다 스키마를 지우고 다시 만듦, 실제 DB 주소는 넣지 말 것). E2E 서버는 `.env`의 `DATABASE_URL`을 쓰지 않고, `E2E_DATABASE_URL`을 주면 그 시험용 DB를 쓴다.
 
 ## 조례 분류 초안 다시 만들기
 
