@@ -37,11 +37,22 @@ def step(page: Page, name: str) -> None:
     click(page.get_by_role("button", name=name, exact=True).last)
 
 
+def open_work(page: Page) -> None:
+    """로그인 뒤 허브에서 실무용으로."""
+    click(page.get_by_role("button", name="실무용", exact=True))
+    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
+
+
+def switch(page: Page, name: str) -> None:
+    """위쪽 용도 전환(처음 | 일반인용 | 실무용 | 저장된 작업)."""
+    click(page.locator('[data-testid="stRadio"]').first.get_by_text(name, exact=True))
+
+
 def start_guest(page: Page, url: str) -> None:
     page.goto(url)
     page.get_by_role("tab", name="게스트로 이용").click(timeout=WAIT)
     page.get_by_role("button", name="게스트로 시작").click()
-    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
+    open_work(page)
 
 
 def pick_region(page: Page, sido: str, gu: str) -> None:

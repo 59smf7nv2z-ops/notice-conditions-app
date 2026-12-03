@@ -24,7 +24,7 @@ from core import doc_parse, ordinances, targets
 from core.evaluator import CANDIDATE
 from core.pipeline import run_region
 from core.store import cache
-from tests.e2e.helpers import WAIT, click, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, start_guest, step
+from tests.e2e.helpers import WAIT, click, open_work, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, start_guest, step
 from tests.test_app_smoke import fake_items
 from tests.test_doc_parse import hwpx_bytes
 
@@ -78,6 +78,7 @@ def test_j1_signup_consent_login(journey_server, journey_page: Page):
     page.get_by_label("비밀번호", exact=True).first.fill(PASSWORD)
     page.get_by_role("button", name="로그인", exact=True).click()
     expect(page.get_by_text(f"사용자: {LOGIN_ID} 님")).to_be_visible(timeout=WAIT)
+    open_work(page)  # 로그인 뒤 허브 → 실무용(다음 여정이 이어서 쓴다)
     consents = db_rows(data, "SELECT c.terms_key, c.terms_version FROM consents c JOIN accounts a ON a.id = c.account_id "
                              "WHERE a.login_id = ?", LOGIN_ID)
     assert sorted(consents) == [("privacy", "2026-12-01"), ("service", "2026-12-01")]

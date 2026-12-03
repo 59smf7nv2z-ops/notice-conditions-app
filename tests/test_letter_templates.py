@@ -72,6 +72,7 @@ def test_letters_render_without_llm(monkeypatch):
 def test_member_saves_and_loads_letter_template(fakes, member):  # noqa: F811
     at = open_work()
     at.session_state["account"] = member
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     run_query(at)
     at.button(key="step-3").click().run()
     box = lambda: next(t for t in at.text_area if t.key.startswith("edit-SMS"))  # noqa: E731
@@ -90,6 +91,7 @@ def test_member_saves_and_loads_letter_template(fakes, member):  # noqa: F811
 def test_guest_sees_login_hint_for_templates(fakes):  # noqa: F811
     at = run_query(open_work())
     at.session_state["account"] = {"account_id": None, "login_id": "guest", "guest": True}
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.button(key="step-3").click().run()
     assert any("로그인하면" in c.value for c in at.caption)
     with pytest.raises(KeyError):

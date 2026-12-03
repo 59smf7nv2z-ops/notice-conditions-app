@@ -10,7 +10,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import account, llm_notice, motion, region_picker, saved_view, tab_hunt, tab_upload
+from app import llm_notice, motion, region_picker, state, tab_hunt, tab_upload
 from core.llm import factory
 from core import ordinances
 from core.conditions import bound_text
@@ -29,12 +29,13 @@ HERO = """
 
 
 def _go(section: str) -> None:
+    st.session_state[state.MODE] = "work"
     st.session_state["stage"] = "work"
     st.session_state["screen"] = section
     st.rerun()
 
 
-def _go_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None = None) -> None:
+def go_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | None = None) -> None:
     """저장된 공고(·건물 목록)로 검색·검수 없이 건물 조회 화면으로 간다. 읍·면·동은 건물 목록에 있던 것만(없으면 직접 고른다)."""
     region_picker.select(sgg, dongs=dongs)
     if notice_id:
@@ -313,14 +314,12 @@ def _saved_notice_shortcut() -> None:
         if len(saved) > 5:
             st.caption(f"외 {len(saved) - 5}건")
         if st.button("저장된 공고로 건물 조회 →", type="primary", key="home-start-saved"):
-            _go_buildings(reg.sigungu_cd, saved[0].notice_id)
+            go_buildings(reg.sigungu_cd, saved[0].notice_id)
 
 
 def render() -> None:
     st.markdown(HERO, unsafe_allow_html=True)
-    account.render_status(st)
-    saved_view.render(on_load=_go_buildings)  # 계정의 저장 내역이 먼저, 새 검색·업로드는 그 아래
-    _saved_notice_shortcut()
+    _saved_notice_shortcut()  # 계정 저장 내역은 위쪽 '저장된 작업'에서
     ss = st.session_state
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
     nav = {2: lambda: ss.update(stage="work", screen="region"),

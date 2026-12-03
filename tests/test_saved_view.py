@@ -1,4 +1,4 @@
-"""1단계 저장 내역(app/saved_view.py): 계정 저장 공고·건물 목록을 지역별로 먼저 보이고, 불러오기·편집·삭제·다시 검색."""
+"""저장된 작업(app/saved_view.py): 계정 저장 공고·건물 목록·틀을 지역별로 모아 보이고, 불러오기·편집·삭제·다시 검색."""
 
 from core import building_api
 from core import notice_hunter as nh
@@ -17,6 +17,7 @@ def notice(nid: str, sgg: str, years: int = 30) -> NoticeConditions:
 def home_as(acc: dict):
     at = open_home(None)
     at.session_state["account"] = acc
+    at.session_state["shared.mode"] = "saved"  # 위쪽 전환의 '저장된 작업'
     at.run()
     assert not at.exception
     return at
@@ -28,16 +29,15 @@ def test_member_sees_saved_first_grouped_by_region(fakes, member):
     at = home_as(member)
     titles = [e.label for e in at.expander]
     assert any(t.startswith("서울특별시 › 종로구") for t in titles) and any(t.startswith("대구광역시 › 동구") for t in titles)
-    md = [m.value for m in at.markdown]
-    first_saved = next(i for i, v in enumerate(md) if "저장한 내역" in v)
-    assert first_saved < next(i for i, v in enumerate(md) if "sr-only\">지금 단계" in v)  # 단계 표시줄·지역 선택 카드보다 위
+    assert any("저장한 내역" in m.value for m in at.markdown)
+    assert not any(b.key and b.key.startswith("step-") for b in at.button)  # 실무 화면과 따로(위쪽 전환으로 오간다)
 
 
 def test_load_saved_notice_goes_to_buildings(fakes, member):
     sid = saved.save_notice(member["account_id"], notice("jongno", "11110"))
     at = home_as(member)
     at.button(key=f"sv-load-{sid}").click().run()
-    assert not at.exception and at.session_state["stage"] == "work"
+    assert not at.exception and at.session_state["stage"] == "work" and at.session_state["shared.mode"] == "work"
     assert at.session_state["notice-11110-False"] == "jongno" and at.session_state["region"]["dongs"] == []
 
 
@@ -57,6 +57,7 @@ def test_edit_and_delete_saved_notice(fakes, member):
 def test_upload_save_goes_to_account_db(fakes, member):
     at = open_home("upload")
     at.session_state["account"] = member
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.session_state["draft"] = {"origin": "upload", "notice": notice("up", "11110").model_copy(update={"reviewed": False}),
                                  "issues": [], "classify": {"repair": False}, "provider": "mock:mock", "usage": "", "region": "",
                                  "file": ("공고문.hwpx", b"PK")}
@@ -70,6 +71,7 @@ def test_guest_save_is_session_only(fakes):
     guest = {"account_id": None, "login_id": None, "guest": True}
     at = open_home("upload")
     at.session_state["account"] = guest
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.session_state["draft"] = {"origin": "upload", "notice": notice("g", "11110"), "issues": [], "classify": {"repair": False},
                                  "provider": "mock:mock", "usage": "", "region": ""}
     at.run()
@@ -94,6 +96,8 @@ def test_saved_notice_skips_search(fakes, member, monkeypatch):
     calls = []
     monkeypatch.setattr(nh, "search_candidates", lambda *a, **k: calls.append(1) or ([], 0))
     at = home_as(member)
+    at.session_state["shared.mode"] = "work"
+    at.run()
     at.button(key="home-pick-region").click().run()
     at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 9}
     at.run()

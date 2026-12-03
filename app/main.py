@@ -1,7 +1,9 @@
 """소규모 노후건축물 안전점검 지원 대상 선별 — Streamlit 앱.
 
-처음 화면(app/home.py): 지역 선택(도·시·구·동, 이름 검색) | 공고문 올리기 → '공고·조례 검색' 버튼 → '후보 건물 찾기'.
-작업 화면: ② 후보 목록·지도(위에 조회 조건 패널, 한 화면) | ③ 안내문 | 상급자 보고서(단계 밖). 좌측 사이드바는 쓰지 않는다.
+로그인 전: 랜딩(app/landing.py). 로그인 뒤: 위쪽 용도 전환(app/hub.py, shared.mode) 아래에
+허브 | 일반인용(app/general/) | 실무용 | 저장된 작업(app/saved_view.py).
+실무용 처음 화면(app/home.py): 지역 선택(도·시·구·동, 이름 검색) | 공고문 올리기 → '공고·조례 검색' 버튼 → '후보 건물 찾기'.
+실무용 작업 화면: ② 후보 목록·지도(위에 조회 조건 패널, 한 화면) | ③ 안내문 | 상급자 보고서(단계 밖). 좌측 사이드바는 쓰지 않는다.
 지역(구·군)은 처음 화면에서 고르고, 읍·면·동·공고·판정 설정은 ② 위 패널에서 고른다. 공고 분석·조건 검수는 처음 화면에서.
 
 실행(저장소 루트):  streamlit run app/main.py
@@ -22,7 +24,8 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st  # noqa: E402
 
-from app import account, candidates_view, guest, home, motion, region_picker, report_view, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app import account, candidates_view, guest, home, hub, landing, motion, region_picker, report_view, saved_view, sidebar, state, tab_letters, tab_region  # noqa: E402
+from app.general import view as general_view  # noqa: E402
 from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
 
@@ -48,13 +51,9 @@ def _boot(db_file: str) -> bool:
 
 _boot(str(db.db_path()))
 
-# 로그인(또는 게스트로 시작) 전에는 로그인 창만 보여 주고 아래의 어떤 기능도 실행하지 않는다
+# 로그인(또는 게스트로 시작) 전에는 랜딩만 보여 주고 아래의 어떤 기능도 실행하지 않는다
 if account.current() is None:
-    _, mid, _ = st.columns([1, 2, 1])  # 입력 칸이 화면 끝까지 늘어나지 않게(휴대폰에서는 한 줄로 쌓인다)
-    with mid:
-        st.title("노후건축물 안전점검 대상 선별")
-        with st.container(border=True):
-            account.render_gate()
+    landing.render()
     st.stop()
 
 # 이번 실행에서 외부 호출(대장·검색·LLM)을 누구 몫으로 셀지
@@ -62,8 +61,7 @@ usage.set_subject(f"account:{account.current()['account_id']}" if account.is_mem
 
 
 def work() -> None:
-    heading, who = st.columns([4, 1], vertical_alignment="center")
-    account.render_status(who)  # 사이드바가 없으므로 사용자·로그아웃은 오른쪽 위에
+    heading = st.container()
     if not region_picker.current().ready:
         st.info("처음 화면에서 지역(구·군)을 고르세요.")
         if st.button("← 처음 화면으로"):
@@ -95,13 +93,22 @@ def work() -> None:
             report_view.render(ctx)
 
 
-# 처음 화면(지역 선택 | 공고문 올리기) → '후보 건물 찾기'로 작업 화면
-stage = st.session_state.setdefault("stage", "home")
-with motion.view(stage):  # 처음 화면 → 작업 화면은 오른쪽에서, 되돌아가면 왼쪽에서
-    if stage == "home":
-        home.render()
-    else:
-        work()
+hub.top_bar()  # 용도 전환·사용자·로그아웃(늘 위에)
+mode = st.session_state[state.MODE]
+if mode == "general":
+    general_view.render()
+elif mode == "saved":
+    saved_view.render(on_load=home.go_buildings)
+elif mode == "work":
+    # 처음 화면(지역 선택 | 공고문 올리기) → '후보 건물 찾기'로 작업 화면
+    stage = st.session_state.setdefault("stage", "home")
+    with motion.view(stage):  # 처음 화면 → 작업 화면은 오른쪽에서, 되돌아가면 왼쪽에서
+        if stage == "home":
+            home.render()
+        else:
+            work()
+else:
+    hub.render()
 
 st.divider()
 st.caption(

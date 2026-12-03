@@ -35,6 +35,7 @@ def test_ip_hash_hides_raw_ip():
 def test_guest_without_cookie_keeps_one_id_per_session():
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["account"] = {"account_id": None, "login_id": None, "guest": True}
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.run()
     first = at.session_state["guest_uid"]
     at.run()

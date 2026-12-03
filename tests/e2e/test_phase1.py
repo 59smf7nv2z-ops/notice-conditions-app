@@ -31,7 +31,7 @@ def test_signup_consent_login(app_server, page: Page):
     expect(page.get_by_text("필수 약관에 동의해야 합니다")).to_be_visible(timeout=WAIT)
     page.get_by_text("서비스 이용 수칙 동의(필수, 외부 LLM 전송 고지 포함)에 동의합니다").click()
     page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="실무용", exact=True)).to_be_visible(timeout=WAIT)  # 로그인 뒤 허브
     expect(page.get_by_text("사용자: e2euser 님")).to_be_visible()
 
     page.get_by_role("button", name="로그아웃").click()

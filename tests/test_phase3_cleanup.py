@@ -38,6 +38,7 @@ def test_saved_notice_load_needs_dong_pick(fakes, member):
     sid = saved.save_notice(member["account_id"], n)
     at = open_home(None)
     at.session_state["account"] = member
+    at.session_state["shared.mode"] = "saved"  # 저장된 작업에서 불러온다
     at.run()
     at.button(key=f"sv-load-{sid}").click().run()
     assert not at.exception and at.session_state["stage"] == "work"

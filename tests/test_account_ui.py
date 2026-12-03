@@ -26,7 +26,7 @@ def gate(stage: str = "home") -> AppTest:
 
 
 def entered(at: AppTest) -> bool:
-    return any(b.key and b.key.startswith("step-") for b in at.button)  # 처음 화면의 단계 표시줄
+    return any(b.key == "hub-work" for b in at.button)  # 로그인 뒤 허브
 
 
 def count_accounts() -> int:

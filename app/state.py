@@ -17,6 +17,16 @@ from core.conditions import NoticeConditions
 from core.evaluator import EvalOptions
 from core.ordinances import OrdinanceConditions
 
+# ---------------------------------------------------------------- 세션 상태 계약
+# 화면 코드를 갈아엎어도 아래 '데이터 키'의 이름과 값 모양은 유지한다. 위젯 key는 그 화면 코드 안에서만 쓴다.
+#   shared.mode   None(허브) | 'general' | 'work' | 'saved'. 위쪽 전환은 이것만 바꾸고 다른 키는 지우지 않는다(돌아오면 이어서).
+#   account       app/account.py: {"account_id", "login_id", "guest"}
+#   실무용(기존 이름 유지): stage 'home'|'work' · screen 'region'|'letters'|'report' · region(app/region_picker)
+#     · draft·reviewed·pending_notice(공고) · KEYS 아래(대장·판정) · map_*(지도) · letter_*(안내문) · rp_*(보고서)
+#   일반인용: general.* (app/general/)
+MODE = "shared.mode"
+MODES = {"general": "일반인용", "work": "실무용", "saved": "저장된 작업"}
+
 KEYS = {
     "raw": dict,  # (sigunguCd, bjdongCd) → 대장 DataFrame
     "results": dict,  # (sigunguCd, bjdongCd, condition_hash) → 판정 DataFrame

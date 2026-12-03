@@ -45,6 +45,7 @@ def real_llm(monkeypatch):
 def home(mode: str) -> AppTest:
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["account"] = {"account_id": None, "login_id": "t", "guest": True}
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.session_state["home_mode"] = mode
     at.run()
     assert not at.exception

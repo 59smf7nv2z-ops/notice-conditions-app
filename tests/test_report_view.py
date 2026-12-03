@@ -34,6 +34,7 @@ def test_basic_report_downloads_without_llm(fakes, monkeypatch):  # noqa: F811
 def test_template_report_flow_with_mock_llm(fakes, member):  # noqa: F811
     at = open_work()
     at.session_state["account"] = member
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     run_query(at)
     open_report(at)
     at.session_state["rp_upload"] = ("틀.docx", docx_bytes())  # 파일 올리기 대신(AppTest는 file_uploader를 못 누른다)

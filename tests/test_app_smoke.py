@@ -110,6 +110,7 @@ def new_app() -> AppTest:
     """로그인한 상태의 앱."""
     at = AppTest.from_file(APP, default_timeout=60)
     at.session_state["account"] = {"account_id": None, "login_id": "test", "guest": False}
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     return at
 
 
@@ -357,6 +358,7 @@ def test_home_auto_hunt_extracts_and_applies(fakes, member, wheels, monkeypatch)
     monkeypatch.setattr(nh, "hunt", lambda *a, **k: seen.append(a[0]) or res)
     at = open_home()
     at.session_state["account"] = member
+    at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.text_input(key="home-q").input("종로구").run()
     wheels.hit(at, "종로구")
     assert not at.exception and seen == []  # 지역만 골라서는 검색하지 않음

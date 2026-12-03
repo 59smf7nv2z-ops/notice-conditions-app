@@ -14,7 +14,7 @@ pytestmark = pytest.mark.e2e
 def test_single_screen_and_comparison_not_clipped(app_server, page: Page, monkeypatch):
     to_candidates(page, app_server, monkeypatch)
     # 한 화면: 화면 나누기 없음, 좌표 버튼·지도 안내·후보 표가 같이 있다
-    expect(page.get_by_role("radiogroup")).to_have_count(0)
+    expect(page.get_by_role("radiogroup")).to_have_count(1)  # 위쪽 용도 전환뿐(목록 | 지도 나누기 없음)
     expect(page.get_by_role("button", name="지도 좌표 불러오기", exact=False)).to_be_visible(timeout=WAIT)
     expect(page.get_by_text("핀을 누르면 건물 상세가", exact=False)).to_be_visible()
     grid = page.locator("[data-testid=stDataFrame]").filter(has_text="지도").last  # 대조표(맨 앞 '지도에 표시' 체크)

@@ -1,6 +1,7 @@
-"""1단계 맨 위: 계정이 저장한 공고·건물 목록을 시·도 › 시·군·구로 묶어 먼저 보여 준다.
+"""저장된 작업(회원 전용, 위쪽 전환의 '저장된 작업'): saved_works 한 표의 내역을 모아 보인다.
 
-항목마다 불러오기(바로 작업 화면) · 다시 검색(새 공고 찾기) · 공고 파일 내려받기 · 조건 편집 · 삭제.
+공고·건물 목록은 시·도 › 시·군·구로 묶고, 안내문·보고서 틀은 따로 묶는다. 불러오면 그 종류의 화면(실무용)으로 간다.
+공고: 불러오기(바로 작업 화면) · 다시 검색(새 공고 찾기) · 공고 파일 내려받기 · 조건 편집 · 삭제.
 모든 동작은 core/store/saved의 account_id 조건을 거친다(다른 계정의 행 id를 넘겨도 아무 일도 일어나지 않는다).
 """
 
@@ -12,7 +13,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import account, region_picker, tab_hunt, tab_upload
+from app import account, region_picker, state, tab_hunt, tab_upload
 from core import ordinances, regions
 from core.store import saved
 from core.targets import SMS
@@ -30,7 +31,7 @@ def _group(sgg: str) -> tuple[str, str]:
 def _research(sgg: str) -> None:
     """그 지역을 고르고 새 공고를 찾는다(저장한 공고가 있어도 검색한다)."""
     region_picker.select(sgg)
-    st.session_state["home_mode"] = "region"
+    st.session_state.update({state.MODE: "work", "stage": "home", "home_mode": "region"})
     tab_hunt.search(sgg, regions.name_of(sgg) or sgg, date.today(), ordinances.get_ordinance(sgg) is not None,
                     refresh=True, skip_reviewed=True)
 
@@ -86,26 +87,52 @@ def _list_row(aid: int, item: saved.SavedList, on_load: OnLoad) -> None:
                     st.rerun()
 
 
+def _open_template(kind: str) -> None:
+    """틀을 쓰는 실무 화면으로. 지역을 아직 안 골랐으면 그 화면이 처음 화면으로 안내한다. 틀은 그 화면의 목록에 있다."""
+    screen = "letters" if kind == "letter" else "report"
+    st.session_state.update({state.MODE: "work", "stage": "work", "screen": screen, "report_from": "region"})
+    st.rerun()
+
+
+def _template_row(aid: int, t: saved.SavedTemplate) -> None:
+    with st.container(border=True, key=f"sv-tpl-{t.id}"):
+        st.markdown(f"**{t.name}** :green-badge[{'안내문 틀' if t.kind == 'letter' else '보고서 틀'}]")
+        st.caption(f"저장 {t.updated_at[:10]}")
+        with st.container(horizontal=True):
+            if st.button("불러오기", key=f"sv-tload-{t.id}", type="primary", icon=":material/play_arrow:"):
+                _open_template(t.kind)
+            with st.popover("삭제", icon=":material/delete:"):
+                st.caption("저장한 틀을 지웁니다. 되돌릴 수 없습니다.")
+                if st.button("삭제", key=f"sv-tdel-{t.id}", type="primary"):
+                    saved.delete_template(aid, t.id)
+                    st.rerun()
+
+
 def render(on_load: OnLoad) -> None:
     """on_load(시군구코드, 공고 ID, 읍·면·동 목록 | None): 그 지역·공고로 작업 화면에 간다."""
+    st.subheader("저장된 작업")
     if not account.is_member():
-        st.caption("게스트는 공고·건물 목록을 저장할 수 없습니다. 저장하려면 로그인·회원가입하세요.")
+        st.info("게스트는 작업을 저장하지 않습니다. 저장·불러오기는 로그인하거나 회원가입한 뒤에 쓸 수 있습니다.")
         return
     aid = account.current()["account_id"]
     notices, lists = saved.list_notices(aid), saved.list_building_lists(aid)
-    if not notices and not lists:
-        st.caption("저장한 공고·건물 목록이 아직 없습니다. 아래에서 지역을 고르거나 공고문을 올려 시작하세요.")
+    templates = saved.list_templates(aid, "letter") + saved.list_templates(aid, "report")
+    if not notices and not lists and not templates:
+        st.caption("저장한 작업이 아직 없습니다. 위에서 일반인용이나 실무용을 골라 시작하세요.")
         return
     groups: dict[tuple[str, str], list] = defaultdict(list)
     for s in notices:
         groups[_group(s.sigungu_cd)].append(("notice", s))
     for item in lists:
         groups[_group(item.sigungu_cd)].append(("list", item))
-    st.markdown(f"##### 저장한 내역 · {len(notices)}개 공고 · {len(lists)}개 건물 목록")
+    st.markdown(f"##### 저장한 내역 · {len(notices)}개 공고 · {len(lists)}개 건물 목록 · {len(templates)}개 틀")
     if flash := st.session_state.pop("sv-flash", None):
         st.success(flash)
     for (sido, name), items in sorted(groups.items()):
         with st.expander(f"{sido} › {name} · {len(items)}건" if name != sido else f"{sido} · {len(items)}건", expanded=len(groups) <= 2):
             for kind, it in items:
                 (_notice_row if kind == "notice" else _list_row)(aid, it, on_load)
-    st.caption("새로 찾으려면 아래에서 지역을 고르거나 공고문을 올리세요.")
+    if templates:
+        with st.expander(f"안내문·보고서 틀 · {len(templates)}건", expanded=not groups):
+            for t in templates:
+                _template_row(aid, t)
