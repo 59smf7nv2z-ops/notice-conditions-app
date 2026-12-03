@@ -64,7 +64,8 @@ def address_box(key: str, notice: NoticeConditions | None = None) -> general.Gen
     st.caption(address.HELP)
     text = st.text_input("주소", key=f"{key}-addr")
     a, b = st.columns(2)
-    if a.button("확인", key=f"{key}-go", type="primary", disabled=not text.strip(), use_container_width=True):
+    # 비활성으로 두지 않는다: 글자는 칸을 벗어날 때 확정돼서, 치자마자 누르면 비활성 버튼이 클릭을 먹는다(빈 칸은 resolve가 알린다)
+    if a.button("확인", key=f"{key}-go", type="primary", use_container_width=True):
         lookup(text, key, notice)
     if ss.get(key) is not None and b.button("대장 다시 조회", key=f"{key}-refresh", use_container_width=True):
         lookup(text, key, notice, refresh=True)

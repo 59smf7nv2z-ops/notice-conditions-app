@@ -1,4 +1,4 @@
-"""Phase 4 실제 브라우저 검증: ③ 안내문 필터, 상급자 보고서 보기."""
+"""Phase 4 실제 브라우저 검증: ③ 안내문 CSV 파일, 상급자 보고서 Word 파일."""
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -9,19 +9,20 @@ from tests.e2e.helpers import to_candidates
 pytestmark = pytest.mark.e2e
 
 
-def test_multiselect_closes_after_pick(app_server, page: Page, monkeypatch):
+def test_letters_csv_file_is_made(app_server, page: Page, monkeypatch):
+    """③ 안내문: 확인 뒤 문자용 CSV가 만들어진다(조례 기준 소규모 노후 건축물 2건)."""
+    import csv
+    import io
+    import re
+
     to_candidates(page, app_server, monkeypatch)
     step(page, "3 안내문")
-    page.get_by_role("button", name="확인필요", exact=True).click(timeout=WAIT)  # 판정 상태 pills
+    page.get_by_text(re.compile("대상과 문구를 확인했습니다")).click(timeout=WAIT)
     settle(page)
-    page.get_by_role("button", name="주용도", exact=True).click(timeout=WAIT)  # 필터할 항목 추가 pills
-    settle(page)
-    page.get_by_role("combobox", name="주용도").click(timeout=WAIT)
-    menu = page.locator('[data-testid="stMultiSelectDropdown"] [role="listbox"]')  # 사이드바 휠도 listbox라 펼침 목록만
-    expect(menu).to_have_count(1, timeout=WAIT)
-    menu.get_by_role("option").first.click(timeout=WAIT)
-    expect(menu).to_have_count(0, timeout=5_000)  # 고르면 목록이 닫힌다
-    expect(page.get_by_role("switch", name="해당 건물 빼기")).to_be_visible()
+    with page.expect_download(timeout=WAIT) as dl:
+        page.get_by_role("button", name=re.compile("문자용 CSV")).click(timeout=WAIT)
+    rows = list(csv.reader(io.StringIO(dl.value.path().read_bytes().decode("utf-8-sig"))))
+    assert len(rows) == 1 + 2 and rows[0]
 
 
 def test_report_from_uploaded_docx(app_server, page: Page, monkeypatch, tmp_path):

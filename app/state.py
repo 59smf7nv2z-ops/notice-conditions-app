@@ -58,7 +58,7 @@ def load_secrets_into_env() -> None:
 
 # 다른 단계에 다녀와도 값이 남아야 하는 위젯 key. Streamlit은 이번 실행에 그리지 않은 위젯의 값을 지우므로
 # 실행마다 맨 앞에서 다시 넣어 둔다(공식 해결책). 안내문 필터는 tab_letters._kept가 따로 보관한다.
-KEEP_WIDGETS = ("letter-range",)
+KEEP_WIDGETS = ("letter-range", "g-sido", "g-sgg", "general.check-addr", "general.support_check-addr")  # 일반인용: 용도를 바꿨다 와도 지역·주소 유지
 
 
 def keep_widgets() -> None:

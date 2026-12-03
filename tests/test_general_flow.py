@@ -98,3 +98,18 @@ def test_member_saves_and_loads_from_saved_works(found, member):  # noqa: F811
     assert not at.exception and at.session_state["shared.mode"] == "general" and at.session_state["general.step"] == "result"
     assert any("저장한 확인 결과" in h.value for h in at.subheader)
     assert any("결과: 해당 가능" in m.value for m in at.markdown) and any("건축과 02-000-0000" in m.value for m in at.markdown)
+
+
+def test_region_and_address_survive_mode_switch(fakes):  # noqa: F811
+    """실무용에 다녀와도(일반인용 위젯을 그리지 않은 실행이 있어도) 고른 지역·입력한 주소가 남는다."""
+    at = support(GUEST)
+    assert at.selectbox(key="g-sgg").value == "11110"
+    at.session_state["general.step"] = "my_building"
+    at.run()
+    at.text_input(key="general.check-addr").input("종로구 청운동 1").run()
+    at.radio(key="top-mode").set_value("work").run()
+    at.radio(key="top-mode").set_value("general").run()
+    assert at.text_input(key="general.check-addr").value == "종로구 청운동 1"
+    at.session_state["general.step"] = "support"
+    at.run()
+    assert at.selectbox(key="g-sgg").value == "11110"

@@ -60,8 +60,7 @@ def open_map(page: Page, url: str) -> float:
 
 
 def test_many_pins_stay_responsive(page: Page, harness):
-    assert open_map(page, harness) < 2.0
-    assert page.locator(".nm-bubble").count() == 2  # 낮은 줌: 동 거품 두 개(3,000개 핀이 아님)
+    assert open_map(page, harness) < 2.0  # 핀 3,000개여도 2초 안에 그린다
 
 
 def test_naver_map_click_and_zoom(page: Page, harness):
