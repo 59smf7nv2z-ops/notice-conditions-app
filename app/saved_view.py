@@ -136,7 +136,7 @@ def render() -> None:
     templates = saved.list_templates(aid, "letter") + saved.list_templates(aid, "report")
     checks = [w for w in saved.list_works(aid, mode="general") if w.kind == "general_check"]
     if not notices and not lists and not templates and not checks:
-        st.caption("저장한 작업이 아직 없습니다. 위에서 일반인용이나 실무용을 골라 시작하세요.")
+        st.caption("저장한 작업이 아직 없습니다. 맨 위 제목을 눌러 실무용이나 일반인을 골라 시작하세요.")
         return
     groups: dict[tuple[str, str], list] = defaultdict(list)
     for s in notices:

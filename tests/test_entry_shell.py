@@ -76,7 +76,7 @@ def test_account_without_consent_must_agree_in_login_modal():
 
 def test_signup_password_mismatch_and_missing_terms_show_errors():
     at = send({"type": "signup", "id": "new01", "pw": "pw123456", "pw2": "pw654321", "agreed": list(terms.TERMS)})
-    assert ss(at, "_props")["error"] == {"modal": "signup", "text": "비밀번호가 서로 다릅니다."}
+    assert ss(at, "_props")["error"] == {"modal": "signup", "text": "비밀번호가 서로 다릅니다. 두 칸에 다시 입력해 주세요."}
     at = send({"type": "signup", "id": "new01", "pw": "pw123456", "pw2": "pw123456", "agreed": []})
     assert ss(at, "_props")["error"] == {"modal": "signup", "text": "필수 약관에 동의해야 합니다."}
     assert ss(at, "account") is None

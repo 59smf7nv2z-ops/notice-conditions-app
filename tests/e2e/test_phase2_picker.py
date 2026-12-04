@@ -10,7 +10,6 @@ DUMMY = ("고르세요", "골라 주세요")
 
 
 def open_region(page: Page) -> None:
-    page.get_by_role("button", name="소규모 노후건축물 검색").click()
     expect(page.get_by_role("listbox", name="도·특별시·광역시")).to_be_visible(timeout=WAIT)
 
 

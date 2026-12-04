@@ -9,22 +9,10 @@ from playwright.sync_api import Page, expect
 
 from core import building_api
 from core.store import cache
-from tests.e2e.helpers import WAIT, click, pick_region, server_db, settle, start_guest, step, switch
+from tests.e2e.helpers import WAIT, login, manage, open_s1, pick_region, route, server_db, settle, signup, start_guest, step
 from tests.test_app_smoke import fake_items
 
 pytestmark = pytest.mark.e2e
-
-
-def signup(page: Page, url: str, login_id: str) -> None:
-    page.goto(url)
-    page.get_by_role("tab", name="회원가입").click(timeout=WAIT)
-    page.get_by_label("ID").last.fill(login_id)
-    page.get_by_label("비밀번호(8자 이상)").fill("pw123456")
-    page.get_by_label("비밀번호 확인").fill("pw123456")
-    page.get_by_text("개인정보 수집·이용 동의(필수)에 동의합니다").click()
-    page.get_by_text("서비스 이용 수칙 동의(필수, 외부 LLM 전송 고지 포함)에 동의합니다").click()
-    page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_role("button", name="실무용", exact=True)).to_be_visible(timeout=WAIT)  # 로그인 뒤 허브
 
 
 def test_saved_first_flow(app_server, page: Page, tmp_path):
@@ -35,21 +23,18 @@ def test_saved_first_flow(app_server, page: Page, tmp_path):
     doc.save(pdf)
 
     signup(page, url, "saveflow")
-    click(page.get_by_role("button", name="저장된 작업 불러오기"))
-    expect(page.get_by_text("저장한 작업이 아직 없습니다")).to_be_visible(timeout=WAIT)
-    switch(page, "실무용")
-    page.get_by_role("button", name="사업 공고문 업로드").click()
+    expect(open_s1(page).get_by_text("저장한 작업이 아직 없습니다")).to_be_visible(timeout=WAIT)
+    page.locator(".ehs .s1-bar").click()  # 시트를 접고
+    route(page, "사업 공고 직접 업로드")
     page.locator('input[type="file"]').set_input_files(str(pdf))
     page.get_by_role("button", name="공고문에서 조건 추출").click(timeout=WAIT)   # 샘플 AI(외부 전송 없음)
     page.get_by_role("button", name="검수 완료로 저장").click(timeout=WAIT)
     expect(page.get_by_text("내 계정에 저장했습니다").first).to_be_visible(timeout=WAIT)
 
     page.reload()  # 새로 열어도(세션이 바뀌어도) 저장된 작업에 남는다
-    page.get_by_role("tab", name="로그인").click(timeout=WAIT)
-    page.get_by_label("ID").first.fill("saveflow")
-    page.get_by_label("비밀번호", exact=True).first.fill("pw123456")
-    page.get_by_role("button", name="로그인", exact=True).click()
-    click(page.get_by_role("button", name="저장된 작업 불러오기"))
+    login(page, "saveflow")
+    expect(open_s1(page).locator(".row")).to_have_count(1, timeout=WAIT)  # S1에 저장한 공고 한 줄
+    manage(page)
     group = page.get_by_text("대전광역시 › 중구 · 1건")
     expect(group).to_be_visible(timeout=WAIT)
     expect(page.get_by_role("button", name="공고 파일", exact=True)).to_be_visible()
@@ -62,11 +47,11 @@ def test_saved_first_flow(app_server, page: Page, tmp_path):
 
     page.get_by_role("button", name="불러오기").first.click()
     expect(page.get_by_role("button", name="상급자 보고서")).to_be_visible(timeout=WAIT)  # 작업 화면에만 있는 버튼
-    switch(page, "저장된 작업")
+    manage(page)
     expect(group).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="삭제").first.click()
     page.get_by_role("button", name="삭제").last.click()
-    expect(page.get_by_text("저장한 작업이 아직 없습니다")).to_be_visible(timeout=WAIT)
+    expect(page.locator("p:visible", has_text="저장한 작업이 아직 없습니다")).to_be_visible(timeout=WAIT)
 
 
 def test_ordinance_fallback_naming(app_server, page: Page, monkeypatch):

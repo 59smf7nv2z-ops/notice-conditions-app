@@ -59,7 +59,7 @@ function termsBlock(list, prefix) {
     const lab = el('label', 'term-check');
     const cb = document.createElement('input');
     cb.type = 'checkbox'; cb.name = 'agree'; cb.value = t.key; cb.id = `${prefix}-${t.key}`;
-    const txt = el('span', null, `${t.title}에 동의합니다 (필수)`);
+    const txt = el('span', null, `${t.title}에 동의합니다`);  // 제목에 이미 '(필수)'가 있다
     txt.appendChild(el('small', null, `버전 ${t.version}`));
     lab.append(cb, txt);
     wrap.append(body, lab);
@@ -174,7 +174,13 @@ function wire(root, name, body) {
       return;
     }
     const id = val('id').value.trim(), pw = val('pw'), pw2 = val('pw2');
-    if (!id || !pw.value || !pw2.value) { setError(root, 'ID와 비밀번호, 비밀번호 확인을 모두 입력하세요.'); return; }
+    if (!id || !pw.value || !pw2.value) {
+      setError(root, 'ID와 비밀번호, 비밀번호 확인을 모두 입력하세요.');
+      [val('id'), pw, pw2].find((x) => !x.value.trim()).focus(); return;
+    }
+    if (pw.value !== pw2.value) {
+      pw2.value = ''; setError(root, '비밀번호 확인이 다릅니다. 확인 칸에 같은 비밀번호를 다시 입력하세요.'); pw2.focus(); return;
+    }
     if (agreed.length < all) { setError(root, '필수 약관에 동의해야 합니다.'); return; }
     setError(root, '');
     const ev = { type: 'signup', id, pw: pw.value, pw2: pw2.value, agreed };
@@ -215,7 +221,6 @@ function closeSheet(root, quiet) {
 function unconfirm(row) {
   row.classList.remove('confirming');
   row.querySelector('.confirm').hidden = true;
-  row.querySelector('.main').hidden = false;
   row.querySelector('.quick').hidden = false;
 }
 
@@ -239,14 +244,14 @@ function rowEl(root, r) {
   conf.hidden = true;
   const yes = el('button', 'chip danger', '삭제'), no = el('button', 'chip', '취소');
   yes.type = no.type = 'button';
-  conf.append(el('span', 'confirm-q', '삭제할까요?'), yes, no);
+  conf.append(el('span', 'confirm-q', '이 작업을 삭제할까요?'), yes, no);
   del.addEventListener('click', () => {  // 바로 지우지 않고 행 안에서 한 번 더 묻는다
     if (li.classList.contains('confirming')) { unconfirm(li); return; }
-    li.classList.add('confirming'); main.hidden = true; quick.hidden = true; conf.hidden = false; no.focus();
+    li.classList.add('confirming'); quick.hidden = true; conf.hidden = false; no.focus();
   });
   no.addEventListener('click', () => { unconfirm(li); del.focus(); });
   yes.addEventListener('click', () => send(root, { type: 'delete', id: r.id }, yes));
-  li.append(del, main, quick, conf);
+  li.append(main, quick, conf, del);
   return li;
 }
 
@@ -254,7 +259,7 @@ function renderSheet(root, d) {
   const s = $(root, '.s1');
   const guest = !d.user || d.user.guest;
   s.classList.toggle('locked', guest);
-  $(s, '.s1-bar').setAttribute('aria-disabled', guest ? 'true' : 'false');
+  // 게스트 배너는 잠금 표시만: 눌리면 로그인 안내를 펼친다(그래서 aria-disabled를 달지 않는다)
   if (guest) { closeSheet(root); return; }
   const rows = d.saved || [];
   $(s, '.s1-count').textContent = rows.length ? `${rows.length}건` : '';
@@ -282,6 +287,7 @@ function mountOnce(root) {
     if (s.classList.contains('locked')) {
       const h = $(s, '.s1-hint');
       h.hidden = !h.hidden; s.classList.toggle('hinting', !h.hidden);
+      $(s, '.s1-bar').setAttribute('aria-expanded', String(!h.hidden));
       return;
     }
     root._sheet ? closeSheet(root) : openSheet(root);
@@ -338,7 +344,11 @@ export default function (component) {
     } else if (data.open && !root._modal) {
       openModal(root, data.open, root.querySelector(`[data-open="${data.open}"]`));
     }
-    if (data.error && root._modal) setError(root, data.error.text);
+    if (data.error && root._modal) {
+      setError(root, data.error.text);
+      const empty = [...$(root, '.modal').querySelectorAll('input[type=password]')].find((x) => !x.value);
+      if (empty) { empty.focus(); empty.scrollIntoView({ block: 'center' }); }
+    }
   }
   if (data.stage === 'C1' && !root._modal && data.consent && !fresh && prev === undefined) openModal(root, 'consent', null);
 }

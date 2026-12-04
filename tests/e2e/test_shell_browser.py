@@ -1,0 +1,171 @@
+"""진입·허브 셸(실제 브라우저): C1 모달 확장·닫기·흐림, 인증 실패·성공 전환, S1 시트·2단계 삭제, G0/W0 라우팅, 헤더 제목으로 C2 복귀."""
+
+import sqlite3
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from core.store import saved
+from tests.e2e.helpers import CARDS, WAIT, click, login, modal, open_s1, pick_region, route, server_db, signup, to_hub
+
+pytestmark = pytest.mark.e2e
+
+
+def watch_morph(page: Page) -> None:
+    """모달이 '버튼에서 출발하는 확장/축소(morphing)'를 거쳤는지 센다."""
+    modal(page).evaluate("m => { window.__morph = 0; new MutationObserver(() => { if (m.classList.contains('morphing')) window.__morph++; })"
+                         ".observe(m, {attributes: true, attributeFilter: ['class']}); }")
+
+
+def test_c1_buttons_morph_into_modals_and_close_back(app_server, page: Page):
+    url, _ = app_server
+    page.goto(url)
+    c1, scrim = page.locator(".ehs .c1"), page.locator(".ehs .scrim")
+    expect(c1).to_be_visible(timeout=WAIT)
+    expect(page.locator('[data-testid="stHeader"]')).to_be_hidden()  # 풀블리드: Streamlit 머리줄·Deploy 숨김
+    watch_morph(page)
+    for name, heading in (("로그인", "로그인"), ("계정 등록", "계정 등록"), ("게스트로 진행", "게스트로 진행")):
+        origin = c1.get_by_role("button", name=name)
+        origin.click()
+        expect(modal(page)).to_be_visible()
+        expect(modal(page).get_by_role("heading", name=heading)).to_be_visible()
+        expect(scrim).to_be_visible()
+        assert "blur(12px)" in scrim.evaluate("s => getComputedStyle(s).backdropFilter || getComputedStyle(s).webkitBackdropFilter")
+        page.wait_for_timeout(400)
+        if name == "계정 등록":
+            modal(page).locator(".x").click()  # (X)
+        else:
+            page.mouse.click(10, 10)  # 흐린 배경
+        expect(modal(page)).to_be_hidden(timeout=WAIT)
+        expect(origin).to_be_focused()  # 닫히면 원래 버튼으로
+    assert page.evaluate("window.__morph") >= 6  # 세 번 열고 세 번 닫을 때 모두 버튼 사각형에서/으로 움직였다
+
+
+def test_login_failure_keeps_modal_then_success_collapses_to_c2(app_server, page: Page):
+    url, _ = app_server
+    signup(page, url, "shell01")
+    click(page.locator(".ehs .who-act"))  # 로그아웃 → C1
+    c1 = page.locator(".ehs .c1")
+    click(c1.get_by_role("button", name="로그인"))
+    m = modal(page)
+    m.locator("input[name=id]").fill("shell01")
+    m.locator("input[name=pw]").fill("wrong-password")
+    m.get_by_role("button", name="로그인").click()
+    expect(m.locator(".err")).to_have_text("ID 또는 비밀번호가 맞지 않습니다.", timeout=WAIT)
+    expect(m).to_be_visible()
+    expect(m.locator("input[name=pw]")).to_have_value("")  # 비밀번호는 제출 직후 비운다
+    expect(m.locator("input[name=id]")).to_have_value("shell01")
+    m.locator("input[name=pw]").fill("pw123456")
+    watch_morph(page)
+    m.get_by_role("button", name="로그인").click()
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    expect(m).to_be_hidden(timeout=WAIT)  # 모달은 제자리에서 줄며 사라진다
+    expect(page.locator(".ehs .who-name")).to_have_text("shell01님")
+    stored = page.evaluate("() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), document.cookie])")
+    assert "pw123456" not in stored and "wrong-password" not in stored  # 비밀번호를 브라우저 저장소에 남기지 않는다
+
+    click(page.locator(".ehs .who-act"))  # 게스트로 진행도 C2로
+    click(c1.get_by_role("button", name="게스트로 진행"))
+    m.get_by_role("button", name="게스트로 진행").click()
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".ehs .who-name")).to_have_text("게스트")
+
+
+def test_s1_sheet_opens_and_deletes_in_two_steps(app_server, page: Page, monkeypatch):
+    url, data = app_server
+    server_db(monkeypatch, data)
+    signup(page, url, "shell02")
+    with sqlite3.connect(data / "app.db") as conn:
+        (aid,) = conn.execute("SELECT id FROM accounts WHERE login_id = 'shell02'").fetchone()
+    keep = saved.save_general(aid, "11110", "종로구 청운동 1 · 해당 가능", {"x": 1})
+    gone = saved.save_template(aid, "letter", "어르신용", "{{지번주소}} 안내")
+    page.reload()
+    login(page, "shell02")
+
+    sheet = open_s1(page)
+    expect(sheet).to_have_class("s1 open")
+    expect(page.locator(".ehs .scrim")).to_be_visible()
+    assert sheet.locator(".chev").evaluate("c => getComputedStyle(c).transform") != "none"  # ^ → v
+    rows = sheet.locator(".row")
+    expect(rows).to_have_count(2)
+    expect(rows.filter(has_text="종로구 청운동 1")).to_contain_text("서울특별시 종로구")
+    tpl = rows.filter(has_text="어르신용")
+    expect(tpl).to_contain_text("지역 없음")
+    expect(tpl.get_by_role("button", name="문서 틀")).to_be_visible()
+
+    tpl.locator(".del").click()  # X → 행 안에서 한 번 더 묻는다
+    expect(tpl.get_by_text("삭제할까요?")).to_be_visible()
+    expect(tpl.locator(".r-title")).to_be_visible()  # 무엇을 지우는지 보인 채로 묻는다
+    tpl.get_by_role("button", name="취소").click()
+    expect(tpl.locator(".main")).to_be_visible()
+    tpl.locator(".del").click()
+    tpl.get_by_role("button", name="삭제", exact=True).click()
+    expect(rows).to_have_count(1, timeout=WAIT)
+    expect(sheet.locator(".s1-flash")).to_have_text("삭제했습니다.")
+    assert [w.id for w in saved.list_works(aid)] == [keep] and gone != keep
+
+    sheet.locator(".s1-bar").click()  # v → 다시 배너로
+    expect(sheet.locator(".s1-body")).to_be_hidden()
+    expect(page.locator(".ehs .scrim")).to_be_hidden(timeout=WAIT)
+
+    click(page.locator(".ehs .who-act"))  # 게스트는 잠금
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    modal(page).get_by_role("button", name="게스트로 진행").click()
+    expect(sheet.locator(".s1-lock")).to_have_text("로그인 후 이용 가능", timeout=WAIT)
+    sheet.locator(".s1-bar").click()
+    expect(sheet.locator(".s1-hint")).to_be_visible()
+    expect(sheet.locator(".s1-body")).to_be_hidden()
+
+
+@pytest.mark.parametrize("card, heading", [
+    ("내 건물 확인하기", "내 건물 확인하기"),
+    ("내 지역 지원 사업 찾기", "내 지역 지원 사업 보기"),
+    ("소규모 노후 건축물 검색", "소규모 노후 건축물 검색"),
+    ("사업 공고 직접 업로드", "사업 공고 직접 업로드"),
+])
+def test_w0_g0_modals_route_to_their_screen(app_server, page: Page, card, heading):
+    url, _ = app_server
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    modal(page).get_by_role("button", name="게스트로 진행").click()
+    to_hub(page)
+    watch_morph(page)
+    click(page.locator(".ehs .c2").get_by_role("button", name=CARDS[card]))
+    expect(modal(page).locator(".route")).to_have_count(2)
+    assert page.evaluate("window.__morph") >= 1  # 카드에서 모달로 확장
+    modal(page).get_by_role("button", name=card).click()
+    expect(page.get_by_role("heading", name=heading)).to_be_visible(timeout=WAIT)
+    expect(page.locator('[data-testid="stHeader"]')).to_be_attached()  # 본 작업 화면은 Streamlit 머리줄 그대로
+
+
+def test_header_title_returns_to_c2_keeping_session(app_server, page: Page):
+    url, _ = app_server
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    modal(page).get_by_role("button", name="게스트로 진행").click()
+    route(page, "소규모 노후 건축물 검색")
+    pick_region(page, "서울특별시", "종로구")
+    expect(page.get_by_text("점검 대상", exact=False).first).to_be_visible(timeout=WAIT)  # 조례 카드
+    click(page.locator(".ehs .brand"))  # 헤더 제목
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    route(page, "소규모 노후 건축물 검색")
+    sido = page.get_by_role("listbox", name="도·특별시·광역시").first
+    expect(sido.locator('[aria-selected="true"]')).to_have_text("서울특별시", timeout=WAIT)  # 고른 지역이 남아 있다
+    expect(page.get_by_text("점검 대상", exact=False).first).to_be_visible()
+
+
+def test_signup_password_mismatch_is_caught_before_sending(app_server, page: Page):
+    url, _ = app_server
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="계정 등록"))
+    m = modal(page)
+    m.locator("input[name=id]").fill("shell03")
+    m.locator("input[name=pw]").fill("pw123456")
+    m.locator("input[name=pw2]").fill("pw654321")
+    for cb in m.locator("input[name=agree]").all():
+        cb.check()
+    m.get_by_role("button", name="계정 등록").click()
+    expect(m.locator(".err")).to_contain_text("비밀번호 확인이 다릅니다")
+    expect(m.locator("input[name=pw2]")).to_have_value("")
+    expect(m.locator("input[name=pw2]")).to_be_focused()  # 다시 입력할 칸으로
+    expect(m.locator("input[name=pw]")).to_have_value("pw123456")

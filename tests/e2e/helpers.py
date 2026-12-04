@@ -1,4 +1,4 @@
-"""E2E 공용 도우미: 다시 그리기 기다리기, 단계 이동, 게스트 시작, 지역 고르기, 서버 DB·대장 캐시 채우기."""
+"""E2E 공용 도우미: 다시 그리기 기다리기, 단계 이동, 셸(가입·로그인·게스트·허브·시작 카드·S1), 지역 고르기, 서버 DB·대장 캐시 채우기."""
 
 from __future__ import annotations
 
@@ -37,35 +37,119 @@ def step(page: Page, name: str) -> None:
     click(page.get_by_role("button", name=name, exact=True).last)
 
 
+CARDS = {  # 셸 G0/W0 모달의 시작 카드 → 그 모달을 여는 C2 카드
+    "내 건물 확인하기": "일반인", "내 지역 지원 사업 찾기": "일반인",
+    "소규모 노후 건축물 검색": "실무용", "사업 공고 직접 업로드": "실무용",
+}
+
+
+def modal(page: Page) -> Locator:
+    return page.locator(".ehs .modal")
+
+
+def to_hub(page: Page) -> None:
+    """본 작업 화면 위 셸 헤더의 제목 → C2 허브(세션은 그대로). 이미 C2면 그대로."""
+    if page.locator('.ehs[data-stage="header"]').count():
+        click(page.locator(".ehs .brand"))
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+
+
+def route(page: Page, card: str) -> None:
+    """C2에서 실무용/일반인 카드 → G0/W0 모달 → 시작 카드(본 작업 화면으로)."""
+    to_hub(page)
+    click(page.locator(".ehs .c2").get_by_role("button", name=CARDS[card]))
+    modal(page).get_by_role("button", name=card).click(timeout=WAIT)
+    expect(page.locator('.ehs[data-stage="header"]')).to_be_attached(timeout=WAIT)
+    settle(page)
+
+
 def open_work(page: Page) -> None:
-    """로그인 뒤 허브에서 실무용으로."""
-    click(page.get_by_role("button", name="실무용", exact=True))
+    """허브에서 실무용 → '소규모 노후 건축물 검색'."""
+    route(page, "소규모 노후 건축물 검색")
     expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
 
 
-def switch(page: Page, name: str) -> None:
-    """위쪽 용도 전환(처음 | 일반인용 | 실무용 | 저장된 작업)."""
-    click(page.locator('[data-testid="stRadio"]').first.get_by_text(name, exact=True))
+def open_s1(page: Page) -> Locator:
+    """C2 아래 '저장된 이전 작업' 배너를 펼친 시트."""
+    to_hub(page)
+    sheet = page.locator(".ehs .s1")
+    if "open" not in (sheet.get_attribute("class") or ""):
+        sheet.locator(".s1-bar").click(timeout=WAIT)
+    expect(sheet.locator(".s1-body")).to_be_visible(timeout=WAIT)
+    return sheet
+
+
+def manage(page: Page) -> None:
+    """S1 맨 아래 '전체 관리'(저장된 작업 화면: 조건 편집·파일 내려받기)."""
+    open_s1(page).locator(".s1-manage").click(timeout=WAIT)
+    expect(page.get_by_role("heading", name="저장된 작업")).to_be_visible(timeout=WAIT)
+
+
+def signup(page: Page, url: str, login_id: str, pw: str = "pw123456") -> None:
+    """C1 '계정 등록' 모달로 가입(약관 모두 동의) → C2."""
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="계정 등록"))
+    m = modal(page)
+    m.locator("input[name=id]").fill(login_id)
+    m.locator("input[name=pw]").fill(pw)
+    m.locator("input[name=pw2]").fill(pw)
+    for cb in m.locator("input[name=agree]").all():
+        cb.check()
+    m.get_by_role("button", name="계정 등록").click()
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+
+
+def login(page: Page, login_id: str, pw: str = "pw123456") -> None:
+    """C1 '로그인' 모달 → C2."""
+    click(page.locator(".ehs .c1").get_by_role("button", name="로그인"))
+    m = modal(page)
+    m.locator("input[name=id]").fill(login_id)
+    m.locator("input[name=pw]").fill(pw)
+    m.get_by_role("button", name="로그인").click()
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+
+
+def signup_needs_all_terms_then_relogin(page: Page, url: str, login_id: str, pw: str) -> None:
+    """가입 모달: 관할 지자체 선택 없음, 약관 하나만 체크하면 막힘 → 모두 체크하면 C2(헤더 'OO님') → 로그아웃 → 로그인."""
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="계정 등록"))
+    m = modal(page)
+    expect(page.get_by_text("관할")).to_have_count(0)
+    m.locator("input[name=id]").fill(login_id)
+    m.locator("input[name=pw]").fill(pw)
+    m.locator("input[name=pw2]").fill(pw)
+    m.locator("input[name=agree]").first.check()
+    m.get_by_role("button", name="계정 등록").click()
+    expect(m.get_by_text("필수 약관에 동의해야 합니다")).to_be_visible(timeout=WAIT)
+    for cb in m.locator("input[name=agree]").all():
+        cb.check()
+    m.locator("input[name=pw]").fill(pw)
+    m.locator("input[name=pw2]").fill(pw)
+    m.get_by_role("button", name="계정 등록").click()
+    expect(page.locator(".ehs .who-name")).to_have_text(f"{login_id}님", timeout=WAIT)
+    click(page.locator(".ehs .who-act"))  # 로그아웃
+    expect(page.locator(".ehs .c1")).to_be_visible(timeout=WAIT)
+    login(page, login_id, pw)
+    expect(page.locator(".ehs .who-name")).to_have_text(f"{login_id}님")
 
 
 def start_guest(page: Page, url: str) -> None:
     page.goto(url)
-    page.get_by_role("tab", name="게스트로 이용").click(timeout=WAIT)
-    page.get_by_role("button", name="게스트로 시작").click()
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    modal(page).get_by_role("button", name="게스트로 진행").click(timeout=WAIT)
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
     open_work(page)
 
 
 def pick_region(page: Page, sido: str, gu: str) -> None:
-    if page.get_by_role("listbox", name="도·특별시·광역시").count() == 0:  # '소규모 노후건축물 검색'은 누를 때마다 열고 닫는다
-        page.get_by_role("button", name="소규모 노후건축물 검색").click()
+    expect(page.get_by_role("listbox", name="도·특별시·광역시").first).to_be_visible(timeout=WAIT)  # W2-1 화면은 지역 칸이 늘 펼쳐져 있다
     click(page.get_by_role("listbox", name="도·특별시·광역시").first.get_by_role("option", name=sido, exact=True))
     click(page.get_by_role("option", name=gu, exact=True).first)
 
 
 def general_search(page: Page, sido: str, sgg: str) -> None:
     """위쪽 전환 → 일반인용 '내 지역 지원 사업 보기' → 시·도/시·군·구 → 지원 사업 찾기(웹 공고 검색은 여기에만 있다)."""
-    switch(page, "일반인용")
-    click(page.get_by_role("button", name="내 지역 지원 사업 보기"))
+    route(page, "내 지역 지원 사업 찾기")
     for label, name in (("시·도", sido), ("시·군·구", sgg)):
         page.get_by_role("combobox", name=label).click(timeout=WAIT)
         page.keyboard.type(name)

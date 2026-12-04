@@ -109,7 +109,7 @@ def _consent(ev: dict) -> None:
 
 def _signup(ev: dict) -> None:
     if ev.get("pw") != ev.get("pw2"):
-        _error("signup", "비밀번호가 서로 다릅니다.")
+        _error("signup", "비밀번호가 서로 다릅니다. 두 칸에 다시 입력해 주세요.")
         return
     agreed = {k: TERMS[k].version for k in (ev.get("agreed") or []) if k in TERMS}
     try:

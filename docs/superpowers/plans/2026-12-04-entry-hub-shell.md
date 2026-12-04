@@ -81,7 +81,7 @@ JS → Python (`setTriggerValue("event", {...})`, `seq`는 JS가 받은 마지�
 - AppTest로는 v2 컴포넌트 이벤트를 넣을 수 없다 → `handle(event)`를 순수 함수로 두고 **단위 테스트로 직접** 부른다(`tests/test_entry_shell.py`: 로그인 실패/성공/동의 단계/가입 불일치/게스트/삭제 위조/route 4종/open 5종/seq 중복).
 - 바뀌는 AppTest: `test_account_ui.py`(6개, 탭 UI → `handle` 테스트로 옮김), `test_hub.py`(6개, 라디오·허브 버튼 → `handle` + `shared.mode` 직접 설정), `test_general_flow.py`·`test_candidates_view.py`의 `top-mode` 라디오 4곳 → 세션 값 직접 설정.
 - 바뀌는 E2E 도우미: `signup`·`start_guest`·`open_work`·`switch` → 셸 버튼·모달로. 이 도우미를 쓰는 E2E 13개 파일은 도우미만 바꾸면 따라온다.
-- 새 E2E `tests/e2e/test_entry_shell.py`: 지시서 4절의 5가지.
+- 새 E2E `tests/e2e/test_shell_browser.py`: 지시서 4절의 5가지.
 
 ## Task 1: 셸 컴포넌트 골격 + C1 (모달 3종, FLIP, 블러, 인증 이벤트)
 - 테스트: `test_entry_shell.py`의 login/signup/consent/guest/seq 케이스(먼저 실패 확인) → `handle` 구현 → 통과.
@@ -108,3 +108,10 @@ JS → Python (`setTriggerValue("event", {...})`, `seq`는 JS가 받은 마지�
 - 저장된 작업 화면: S1 맨 아래 '전체 관리'로 연결해 남긴다(조건 편집·공고 파일 내려받기).
 - S1 행: 저장 하나 = 한 행(저장 일시, 지역 — 틀은 '지역 없음') + 종류·제목.
 - 진행: Native(이 세션에서 Task 1~4, 끝에 리뷰어 1명).
+
+## 결과 (2026-12-04)
+
+- Task 1~3: 커밋 14afc82. Task 4: E2E 5종(`tests/e2e/test_shell_browser.py`, W0/G0 4카드 매개변수 + 가입 비밀번호 불일치 즉시 확인), 기존 E2E 도우미를 셸 흐름(`route`·`open_s1`·`to_hub`·`login`·`signup`)으로 이전.
+- 단위 테스트와 이름이 겹쳐(`tests/test_entry_shell.py`) E2E 파일은 `test_shell_browser.py`로 두었다(pytest rootdir 모듈 이름 충돌).
+- Impeccable: `detect` 0건. first-viewport는 컴포넌트가 shadow root 안에 그려져 선택자 확인이 안 되므로, 임시 서버로 C1·로그인·가입 오류·C2·S1 열림/삭제 확인·G0·머리줄을 데스크톱 1440/모바일 390으로 찍어 finish 리뷰를 받았다.
+- 리뷰 반영: S1 삭제 확인 때 무엇을 지우는지 보이게(X는 행 끝), 가입 비밀번호 불일치는 보내기 전에 잡고 확인 칸으로 초점, 빈 칸·서버 오류 때도 첫 빈 칸으로 초점, 행 구분선 끝 처리, 가입 창 제목 아래 경계선, C2 카드 화살표(그림자 hover 제거), C1 설명 2줄, 로드하지 않는 Pretendard를 글꼴 목록에서 제외, 모바일 짧은 제목·터치 영역 40~44px, S1 폭을 카드 줄(880px)에 맞춤.

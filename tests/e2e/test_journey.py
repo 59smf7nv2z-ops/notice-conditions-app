@@ -24,7 +24,7 @@ from core import doc_parse, ordinances, targets
 from core.evaluator import CANDIDATE
 from core.pipeline import run_region
 from core.store import cache
-from tests.e2e.helpers import WAIT, click, general_search, open_work, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, start_guest, step
+from tests.e2e.helpers import WAIT, click, general_search, open_work, pick_dong, pick_region, run_judgement, seed_ledger, server_db, settle, signup_needs_all_terms_then_relogin, start_guest, step
 from tests.test_app_smoke import fake_items
 from tests.test_doc_parse import hwpx_bytes
 
@@ -61,23 +61,7 @@ def db_rows(data, sql: str, *args) -> list:
 def test_j1_signup_consent_login(journey_server, journey_page: Page):
     url, data = journey_server
     page = journey_page
-    page.goto(url)
-    page.get_by_role("tab", name="회원가입").click(timeout=WAIT)
-    expect(page.get_by_text("관할")).to_have_count(0)
-    page.get_by_label("ID").last.fill(LOGIN_ID)
-    page.get_by_label("비밀번호(8자 이상)").fill(PASSWORD)
-    page.get_by_label("비밀번호 확인").fill(PASSWORD)
-    page.get_by_text("개인정보 수집·이용 동의(필수)에 동의합니다").click()
-    page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_text("필수 약관에 동의해야 합니다")).to_be_visible(timeout=WAIT)
-    page.get_by_text("서비스 이용 수칙 동의(필수, 외부 LLM 전송 고지 포함)에 동의합니다").click()
-    page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_text(f"사용자: {LOGIN_ID} 님")).to_be_visible(timeout=WAIT)
-    page.get_by_role("button", name="로그아웃").click()
-    page.get_by_label("ID").first.fill(LOGIN_ID, timeout=WAIT)
-    page.get_by_label("비밀번호", exact=True).first.fill(PASSWORD)
-    page.get_by_role("button", name="로그인", exact=True).click()
-    expect(page.get_by_text(f"사용자: {LOGIN_ID} 님")).to_be_visible(timeout=WAIT)
+    signup_needs_all_terms_then_relogin(page, url, LOGIN_ID, PASSWORD)
     open_work(page)  # 로그인 뒤 허브 → 실무용(다음 여정이 이어서 쓴다)
     consents = db_rows(data, "SELECT c.terms_key, c.terms_version FROM consents c JOIN accounts a ON a.id = c.account_id "
                              "WHERE a.login_id = ?", LOGIN_ID)
@@ -103,7 +87,6 @@ def test_j2_guest_counter(journey_server, browser):
 
 def test_j3_wheel_and_same_name_search(journey_page: Page):
     page = journey_page
-    page.get_by_role("button", name="소규모 노후건축물 검색").click(timeout=WAIT)
     page.get_by_label("지역 이름으로 찾기").first.fill("중구")
     page.keyboard.press("Enter")
     hits = page.get_by_role("listbox", name=re.compile("찾은 지역"))

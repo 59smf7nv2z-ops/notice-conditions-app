@@ -12,7 +12,7 @@ from playwright.sync_api import Page, expect
 
 from core import building_api
 from core.store import cache
-from tests.e2e.helpers import WAIT, general_search, pick_region, server_db, start_guest, step
+from tests.e2e.helpers import WAIT, general_search, pick_region, server_db, signup_needs_all_terms_then_relogin, start_guest, step
 from tests.test_app_smoke import fake_items
 
 pytestmark = pytest.mark.e2e
@@ -20,25 +20,7 @@ pytestmark = pytest.mark.e2e
 
 def test_signup_consent_login(app_server, page: Page):
     url, _ = app_server
-    page.goto(url)
-    page.get_by_role("tab", name="회원가입").click(timeout=WAIT)
-    expect(page.get_by_text("관할")).to_have_count(0)  # 로그인 화면에 관할 지자체 선택이 없다
-    page.get_by_label("ID").last.fill("e2euser")
-    page.get_by_label("비밀번호(8자 이상)").fill("pw123456")
-    page.get_by_label("비밀번호 확인").fill("pw123456")
-    page.get_by_text("개인정보 수집·이용 동의(필수)에 동의합니다").click()
-    page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_text("필수 약관에 동의해야 합니다")).to_be_visible(timeout=WAIT)
-    page.get_by_text("서비스 이용 수칙 동의(필수, 외부 LLM 전송 고지 포함)에 동의합니다").click()
-    page.get_by_role("button", name="가입하기").click()
-    expect(page.get_by_role("button", name="실무용", exact=True)).to_be_visible(timeout=WAIT)  # 로그인 뒤 허브
-    expect(page.get_by_text("사용자: e2euser 님")).to_be_visible()
-
-    page.get_by_role("button", name="로그아웃").click()
-    page.get_by_label("ID").first.fill("e2euser", timeout=WAIT)
-    page.get_by_label("비밀번호", exact=True).first.fill("pw123456")
-    page.get_by_role("button", name="로그인", exact=True).click()
-    expect(page.get_by_text("사용자: e2euser 님")).to_be_visible(timeout=WAIT)
+    signup_needs_all_terms_then_relogin(page, url, "e2euser", "pw123456")
 
 
 def test_guest_counter_recorded(app_server, page: Page, monkeypatch):
@@ -81,7 +63,7 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
 
     # 단계 버튼은 화면이 다 바뀐 뒤 누른다(다시 그리는 중에 누른 클릭은 사라진 옛 버튼에 간다)
     step(page, "1 지역·공고 조건")
-    expect(page.get_by_role("button", name="소규모 노후건축물 검색")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("heading", name="소규모 노후 건축물 검색")).to_be_visible(timeout=WAIT)
     step(page, "2 후보 목록·지도")
     expect(page.get_by_role("button", name="조회·판정")).to_be_visible(timeout=WAIT)
     step(page, "3 안내문")
