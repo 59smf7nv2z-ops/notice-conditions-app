@@ -22,13 +22,13 @@ from core import boundaries
 from core.evaluator import status_labels
 
 CSS = """
-.nm-wrap{position:relative;height:var(--h,620px);border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,.12);background:#eef0f2}
+.nm-wrap{position:relative;height:var(--h,620px);border-radius:var(--r,14px);overflow:hidden;border:1px solid var(--line,#d6dae0);background:var(--bg,#f4f5f7)}
 .nm-map{width:100%;height:100%}
-.nm-legend{position:absolute;right:10px;bottom:10px;max-width:calc(100% - 150px);z-index:100;background:#fff;color:#222;padding:6px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
-.nm-tip{position:absolute;left:10px;top:10px;z-index:100;background:#fff;color:#222;padding:4px 8px;border-radius:6px;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none}
-.nm-msg{position:absolute;inset:0;z-index:101;display:grid;place-items:center;background:#f5f5f5;color:#444;font-size:14px;padding:16px;text-align:center}
+.nm-legend{position:absolute;right:10px;bottom:10px;max-width:calc(100% - 150px);z-index:100;background:#fff;color:var(--ink,#1e2124);padding:8px 12px;border-radius:var(--r-sm,10px);border:1px solid var(--line,#d6dae0);box-shadow:0 8px 24px -12px rgba(30,33,36,.22)}
+.nm-tip{position:absolute;left:10px;top:10px;z-index:100;background:#fff;color:var(--ink,#1e2124);padding:5px 10px;border-radius:var(--r-sm,10px);font-size:13px;border:1px solid var(--line,#d6dae0);box-shadow:0 8px 24px -12px rgba(30,33,36,.22);pointer-events:none}
+.nm-msg{position:absolute;inset:0;z-index:101;display:grid;place-items:center;background:var(--bg,#f4f5f7);color:var(--ink-2,#58616a);font-size:15px;padding:16px;text-align:center}
 .nm-tip[hidden],.nm-msg[hidden]{display:none}
-.nm-bubble{display:grid;place-items:center;border-radius:50%;background:rgba(46,125,50,.88);color:#fff;font:700 13px/1 system-ui,sans-serif;
+.nm-bubble{display:grid;place-items:center;border-radius:50%;background:rgba(46,125,50,.88);color:#fff;font:700 13px/1 var(--font,system-ui),sans-serif;
   border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;transform:translate(-50%,-50%)}
 """
 
@@ -65,9 +65,9 @@ function msg(root, text) { const m = root.querySelector('.nm-msg'); m.textConten
 
 function style(root, f) {
   const code = f.getProperty('emd_cd');
-  if (!code) return {fillOpacity: 0, strokeColor: '#37474f', strokeWeight: 2, clickable: false};
+  if (!code) return {fillOpacity: 0, strokeColor: '#1e2124', strokeWeight: 2, clickable: false};
   const s = (root._data.emd_style || {})[code] || {};
-  return {fillColor: s.fill || '#bdbdbd', fillOpacity: 0.45, strokeColor: '#546e7a', strokeWeight: 1, clickable: true};
+  return {fillColor: s.fill || '#b9c0c9', fillOpacity: 0.45, strokeColor: '#58616a', strokeWeight: 1, clickable: true};
 }
 
 function clearMarkers(root) { for (const m of root._markers.values()) m.setMap(null); root._markers.clear(); }
@@ -117,7 +117,7 @@ function draw(root) {
     map.data.addListener('click', e => { const c = e.feature.getProperty('emd_cd'); if (c) root._set('dong', c); });
     map.data.addListener('mouseover', e => {
       const c = e.feature.getProperty('emd_cd'); if (!c) return;
-      map.data.overrideStyle(e.feature, {strokeWeight: 3, strokeColor: '#000'});
+      map.data.overrideStyle(e.feature, {strokeWeight: 3, strokeColor: '#1d56bc'});
       tip.textContent = ((root._data.emd_style || {})[c] || {}).tip || e.feature.getProperty('full_nm') || c; tip.hidden = false;
     });
     map.data.addListener('mouseout', () => { map.data.revertStyle(); tip.hidden = true; });

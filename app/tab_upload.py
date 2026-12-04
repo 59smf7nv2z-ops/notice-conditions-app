@@ -125,10 +125,6 @@ def _lines(text: str) -> list[str]:
 
 
 # 원문 근거에서 뽑은 칸: 연한 강조 배경 + 왼쪽 막대(밝은·어두운 테마 모두에서 읽히는 반투명 색)
-EVIDENCE_CSS = """<style>
-[class*="st-key-ev-"] { background: rgba(255, 190, 0, .12); border-left: 3px solid rgba(214, 150, 0, .75);
-  border-radius: 6px; padding: 4px 8px 2px 10px; }
-</style>"""
 
 
 def editor(draft: dict) -> None:
@@ -164,7 +160,6 @@ def editor(draft: dict) -> None:
     def mark(*fields: str):  # 원문 근거에서 뽑은 칸은 강조 상자로 감싼다(CSS .st-key-ev-*)
         return st.container(key=f"ev-{fields[0]}") if any(f in ev for f in fields) else nullcontext()
 
-    st.markdown(EVIDENCE_CSS, unsafe_allow_html=True)
     with left, st.form(f"draft-form-{draft.get('saved_id', 'new')}"):
         nid = st.text_input("공고 ID(파일 이름)", n.notice_id)
         with mark("program_name"):

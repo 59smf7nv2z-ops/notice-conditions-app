@@ -206,15 +206,15 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
                    zoom_snap=0.25, zoom_delta=0.5)
     if bbox:
         m.fit_bounds(bbox)
-    folium.GeoJson(sigungu, name="시군구 경계", style_function=lambda f: {"color": "#37474f", "weight": 2, "fill": False}).add_to(m)
+    folium.GeoJson(sigungu, name="시군구 경계", style_function=lambda f: {"color": "#1e2124", "weight": 2, "fill": False}).add_to(m)
     feats = [dict(f, properties=dict(f["properties"], tip=emd_style.get(f["properties"]["emd_cd"], {}).get("tip") or f["properties"].get("full_nm", "")))
              for f in emd.get("features", [])]
     if feats:
         folium.GeoJson(
             {"type": "FeatureCollection", "features": feats}, name="법정동",
-            style_function=lambda f: {"color": "#546e7a", "weight": 1, "fillOpacity": 0.45,
+            style_function=lambda f: {"color": "#58616a", "weight": 1, "fillOpacity": 0.45,
                                       "fillColor": emd_style.get(f["properties"]["emd_cd"], {}).get("fill", UNQUERIED)},
-            highlight_function=lambda f: {"weight": 3, "color": "#000"},
+            highlight_function=lambda f: {"weight": 3, "color": "#1d56bc"},
             tooltip=folium.GeoJsonTooltip(fields=["tip"], labels=False),
         ).add_to(m)
     if parcels:
@@ -226,8 +226,8 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
                           z_index_offset=1000 if p.get("picked") else 0).add_to(cluster)
     # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
     m.get_root().html.add_child(folium.Element(
-        '<div style="position:fixed;bottom:28px;right:10px;max-width:calc(100% - 150px);z-index:9999;background:#fff;padding:6px 10px;'
-        f'border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.3)">{legend_html(basis)}</div>'
+        '<div style="position:fixed;bottom:28px;right:10px;max-width:calc(100% - 150px);z-index:9999;background:#fff;padding:8px 12px;'
+        f'border-radius:10px;border:1px solid #d6dae0;box-shadow:0 8px 24px -12px rgba(30,33,36,.22)">{legend_html(basis)}</div>'
     ))
     return m
 

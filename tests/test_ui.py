@@ -1,0 +1,47 @@
+"""작업 화면 부품(app/ui.py): 단계 카드 세 상태, 판정 상태 배지, 단계 막대의 다른 단계 목록."""
+
+from streamlit.testing.v1 import AppTest
+
+
+def _cards():
+    import streamlit as st
+
+    from app import ui
+
+    ui.card("addr", "주소", state="done", summary="서울 종로구 청운동 12-3",
+            on_edit=lambda: st.session_state.update(edited=True))
+    with ui.card("result", "예비 확인 결과"):
+        st.button("결과 저장", key="save")
+    ui.card("next", "내 건물", state="off")
+
+
+def test_card_states_open_folded_and_locked():
+    at = AppTest.from_function(_cards).run()
+    assert not at.exception
+    md = " ".join(m.value for m in at.markdown)
+    assert "서울 종로구 청운동 12-3" in md  # 끝난 카드는 요약 한 줄 + [바꾸기]
+    assert [h.value for h in at.subheader] == ["예비 확인 결과", "내 건물"]  # 열린 카드·잠긴 카드는 제목
+    assert at.button(key="save") and at.button(key="card-addr-edit").label == "바꾸기"
+    assert not any(b.key == "card-next-edit" for b in at.button)
+    at.button(key="card-addr-edit").click().run()
+    assert at.session_state["edited"] is True
+
+
+def test_status_badge_uses_status_colour_class_and_escapes():
+    from app import ui
+
+    html = ui.status_badge("ORDINANCE_ONLY", "조례 <기준>만", big=True)
+    assert 'class="st-badge ord big"' in html and "조례 &lt;기준&gt;만" in html
+    assert 'class="st-badge ok"' in ui.status_badge("CANDIDATE", "해당 가능")
+
+
+def _steps():
+    from app import motion
+
+    motion.step_bar("result", steps=("주소", "결과"), of={"addr": 1, "result": 2}, scope="g1")
+
+
+def test_step_bar_takes_its_own_steps():
+    at = AppTest.from_function(_steps).run()
+    assert [b.label for b in at.button] == ["1 주소", "2 결과"]
+    assert at.button(key="step-2-cur").proto.type == "primary" and at.button(key="step-1").disabled

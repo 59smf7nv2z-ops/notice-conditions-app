@@ -28,7 +28,7 @@ NOTHING = object()  # 이번 실행에서 고르지 않음
 CSS = f"""
 :host {{ display: block; }}
 *, *::before, *::after {{ box-sizing: border-box; }}
-.wp {{ --ease: cubic-bezier(.16, 1, .3, 1); --pc: var(--st-primary-color, #c8323a);
+.wp {{ --ease: cubic-bezier(0.22, 1, 0.36, 1); --pc: var(--st-primary-color, #1d56bc);
   font-family: var(--st-font, "Source Sans Pro", sans-serif); color: var(--st-text-color, inherit); }}
 .wp-label {{ font-size: .875rem; margin: 0 0 6px; opacity: .85; }}
 .wp-frame {{

@@ -1,27 +1,5 @@
-/* 진입·허브 셸. 색·글꼴·모서리는 아래 변수만 바꾸면 갈아낄 수 있다(디자인 레퍼런스가 오면 여기만). */
+/* 진입·허브 셸. 색·글꼴·모서리·움직임 변수는 app/components/tokens.css(작업 화면과 공용)에 있다. */
 .ehs {
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --line: #d6dae0;
-  --line-strong: #b9c0c9;
-  --ink: #1e2124;
-  --ink-2: #58616a;
-  --accent: #1d56bc;
-  --accent-ink: #ffffff;
-  --accent-hover: #17489f;
-  --accent-soft: #e8eff9;
-  --danger: #c2272d;
-  --danger-soft: #fdeeee;
-  --scrim: rgba(30, 33, 36, 0.28);
-  --font: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
-  --r-sm: 10px;
-  --r: 14px;
-  --r-lg: 20px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --morph: 300ms;
-  --collapse: 250ms;
-  --shadow-float: 0 24px 48px -16px rgba(30, 33, 36, 0.28), 0 2px 6px rgba(30, 33, 36, 0.08);
-
   font-family: var(--font);
   color: var(--ink);
   font-size: 16px;

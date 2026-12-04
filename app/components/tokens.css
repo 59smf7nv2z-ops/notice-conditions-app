@@ -1,0 +1,37 @@
+/* 디자인 토큰 하나: 진입·허브 셸(.ehs, 컴포넌트 안)과 Streamlit 작업 화면(:root)이 같이 읽는다. 여기만 바꾸면 둘 다 바뀐다. */
+:root, .ehs {
+  --bg: #f4f5f7;
+  --bg-pressed: #eceef1;
+  --surface: #ffffff;
+  --line: #d6dae0;
+  --line-strong: #b9c0c9;
+  --ink: #1e2124;
+  --ink-2: #58616a;
+  --accent: #1d56bc;
+  --accent-ink: #ffffff;
+  --accent-hover: #17489f;
+  --accent-soft: #e8eff9;
+  --danger: #c2272d;
+  --danger-soft: #fdeeee;
+  --scrim: rgba(30, 33, 36, 0.28);
+  --font: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --r-sm: 10px;
+  --r: 14px;
+  --r-lg: 20px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --morph: 300ms;
+  --collapse: 250ms;
+  --shadow-float: 0 24px 48px -16px rgba(30, 33, 36, 0.28), 0 2px 6px rgba(30, 33, 36, 0.08);
+  /* 판정 상태(지도 핀·배지·결과). 흰 글자 대비 4.5:1 이상. '조례만'은 주 동작 파랑과 겹치지 않게 회청색 */
+  --st-ok: #2e7d32;
+  --st-ok-soft: #e9f3ea;
+  --st-check: #b45309;
+  --st-check-soft: #fbf0e4;
+  --st-ord: #5b6b7f;
+  --st-ord-soft: #eef1f5;
+  --st-no: #6b7280;
+  --st-no-soft: #f0f1f3;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root, .ehs { --morph: 0ms; --collapse: 0ms; }
+}

@@ -8,5 +8,39 @@ runOnSave = true
 fileWatcherType = "poll"  # Windows에서 저장 후 코드 반영이 안 되는 경우
 
 [theme]
-# 기본 빨강(#ff4b4b)은 흰 글자 대비 3.3:1이라 WCAG AA 미달. 같은 빨강 계열로 5.3:1(어두운 배경 위 3.6:1)
-primaryColor = "#c8323a"
+# 디자인 토큰(app/components/tokens.css)과 같은 값. 셸과 작업 화면이 같은 앱으로 보이게 한다(DESIGN.md).
+base = "light"
+primaryColor = "#1d56bc"           # 행정 파랑 하나(흰 글자 대비 6.9:1)
+backgroundColor = "#f4f5f7"
+secondaryBackgroundColor = "#eceef1"
+textColor = "#1e2124"
+linkColor = "#1d56bc"
+borderColor = "#d6dae0"
+dataframeBorderColor = "#d6dae0"
+dataframeHeaderBackgroundColor = "#f4f5f7"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+font = "Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, sans-serif"
+headingFont = "Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, sans-serif"
+headingFontWeights = [700, 700, 700, 700, 600, 600]
+baseFontSize = 16
+# 배지 색: 파랑은 주 동작 색, 보라 대신 회청색(두 번째 강조 색 금지), 초록·주황은 판정 상태 색
+blueColor = "#1d56bc"
+blueBackgroundColor = "#e8eff9"
+blueTextColor = "#1d56bc"
+violetColor = "#5b6b7f"
+violetBackgroundColor = "#eef1f5"
+violetTextColor = "#4a5868"
+greenColor = "#2e7d32"
+greenBackgroundColor = "#e9f3ea"
+greenTextColor = "#2e7d32"
+orangeColor = "#b45309"
+orangeBackgroundColor = "#fbf0e4"
+orangeTextColor = "#9a4708"
+redColor = "#c2272d"
+redBackgroundColor = "#fdeeee"
+redTextColor = "#c2272d"
+grayColor = "#6b7280"
+grayBackgroundColor = "#f0f1f3"
+grayTextColor = "#58616a"

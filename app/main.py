@@ -37,7 +37,7 @@ state.load_secrets_into_env()
 state.init()
 state.keep_widgets()
 
-motion.inject()  # 단계 전환·사이드바·드롭다운 움직임, 실행 중 표시(app/motion.py)
+motion.inject()  # 공통 모양(셸과 같은 토큰)·화면 전환 움직임·실행 중 표시(app/motion.py, app/ui.css)
 
 
 

@@ -25,10 +25,11 @@ log = logging.getLogger(__name__)
 SEQ, ERROR, OPEN, FLASH = "shell.seq", "shell.error", "shell.open", "shell.flash"
 KEY = "entry-hub-shell"
 _DIR = Path(__file__).resolve().parent / "components" / "entry_hub_shell"
+CSS = (_DIR.parent / "tokens.css").read_text(encoding="utf-8") + (_DIR / "shell.css").read_text(encoding="utf-8")  # 토큰은 작업 화면과 공용
 _shell = st.components.v2.component(
     "entry_hub_shell",
     html=(_DIR / "shell.html").read_text(encoding="utf-8"),
-    css=(_DIR / "shell.css").read_text(encoding="utf-8"),
+    css=CSS,
     js=(_DIR / "shell.js").read_text(encoding="utf-8"),
 )
 

@@ -12,7 +12,7 @@ import streamlit as st
 CSS = """
 :host { display: block; }
 *, *::before, *::after { box-sizing: border-box; }
-.te { --pc: var(--st-primary-color, #c8323a); font-family: var(--st-font, sans-serif); color: var(--st-text-color, inherit);
+.te { --pc: var(--st-primary-color, #1d56bc); font-family: var(--st-font, sans-serif); color: var(--st-text-color, inherit);
   display: flex; flex-direction: column; gap: 10px; }
 .te-groups { display: flex; flex-direction: column; gap: 6px; }
 .te-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
