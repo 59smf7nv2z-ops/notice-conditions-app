@@ -45,7 +45,7 @@ def upload_box(prefix: str = "work") -> None:
     """공고 파일 올리기 + 추출 버튼(처음 화면·① 화면 공통)."""
     stt = factory.status("extract")
     if stt.is_mock:
-        st.caption(f"지금은 샘플 모드라 파일을 외부로 보내지 않고 샘플 결과만 씁니다({stt.reason}).")
+        st.caption("지금은 샘플 모드라 파일을 외부로 보내지 않고 샘플 결과만 씁니다.")
     else:
         st.caption(f"'공고문에서 조건 추출'을 누르면 올린 파일이 {stt.label}(으)로 전송됩니다.")
     files = st.file_uploader(
@@ -130,10 +130,11 @@ def _lines(text: str) -> list[str]:
 def editor(draft: dict) -> None:
     n: NoticeConditions = draft["notice"]
     st.markdown(
-        f"**추출 결과** · {draft['provider']} · :orange-badge[미검수]"
+        f"**{n.program_name or n.notice_id}** :orange-badge[미검수]"
         + (" :orange-badge[전년도 참고용]" if n.is_prev_year(date.today()) else "")
-        + (f" · {draft['usage']}" if draft.get("usage") else "")
     )
+    if not str(draft.get("provider", "")).startswith("mock") and draft.get("usage"):  # 샘플 모드의 개발 값은 보이지 않는다
+        st.caption(f"{draft['provider']}로 추출했습니다({draft['usage']}).")
     state, msg = n.period_status(date.today())
     if state == "OPEN":
         st.success(msg)
@@ -144,9 +145,9 @@ def editor(draft: dict) -> None:
     elif n.source_url:
         st.markdown(f"**인터넷 주소** [{n.source_url}]({n.source_url})")
     if draft.get("region"):
-        st.info(draft["region"])
+        st.caption(draft["region"])
     if draft["classify"].get("repair"):
-        st.info("이 문서에는 보수·보강 지원도 함께 있습니다. 안전점검 부분의 조건만 추출했습니다.")
+        st.caption("이 문서에는 보수·보강 지원도 함께 있어 안전점검 부분의 조건만 추출했습니다.")
     for i in draft["issues"]:
         st.warning(i)
 
@@ -160,7 +161,7 @@ def editor(draft: dict) -> None:
     def mark(*fields: str):  # 원문 근거에서 뽑은 칸은 강조 상자로 감싼다(CSS .st-key-ev-*)
         return st.container(key=f"ev-{fields[0]}") if any(f in ev for f in fields) else nullcontext()
 
-    with left, st.form(f"draft-form-{draft.get('saved_id', 'new')}"):
+    with left, st.form(f"draft-form-{draft.get('saved_id', 'new')}", border=False):  # 카드 안이라 테두리 없음
         nid = st.text_input("공고 ID(파일 이름)", n.notice_id)
         with mark("program_name"):
             program = st.text_input(lab("사업명", "program_name"), n.program_name or "")
@@ -210,7 +211,7 @@ def editor(draft: dict) -> None:
         keys = [k for k in FIELD_LABELS if k in n.evidence]
         if keys:
             k = wheel_picker.wheel_select(st, "항목", keys, format_func=FIELD_LABELS.get, key=f"ev-key-{draft.get('saved_id', 'new')}", rows=5)
-            st.info(n.evidence[k])
+            st.markdown(f"“{n.evidence[k]}”")  # 원문 인용(카드 안에 상자를 겹치지 않는다)
         else:
             st.caption("원문 인용이 없습니다.")
         st.caption("값을 원문과 대조한 뒤 저장하세요.")

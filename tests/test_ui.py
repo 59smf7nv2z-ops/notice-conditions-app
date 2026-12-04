@@ -45,3 +45,17 @@ def test_step_bar_takes_its_own_steps():
     at = AppTest.from_function(_steps).run()
     assert [b.label for b in at.button] == ["1 주소", "2 결과"]
     assert at.button(key="step-2-cur").proto.type == "primary" and at.button(key="step-1").disabled
+
+
+def test_card_state_classes_match_the_css():
+    """카드 key의 상태 조각 뒤에 '-'가 와야 ui.css의 [class*="st-key-card-done-"] 같은 선택자가 맞는다(리뷰 지적: 접힘·흐림·올라옴이 안 보였다)."""
+    from pathlib import Path
+
+    from app import ui
+
+    css = (Path(ui.__file__).parent / "ui.css").read_text(encoding="utf-8")
+    for state in ("on", "done", "off"):
+        sel = f'[class*="st-key-card-{state}-"]'
+        assert sel in css and f"st-key-{ui.card_key('addr', state)}".startswith(sel[9:-2])
+    assert ui.card_key("addr", "done") != ui.card_key("addr", "on")  # 상태가 바뀌면 새로 그려진다(열릴 때 한 번 올라옴)
+    assert '[data-testid="stVerticalBlock"][class*="st-key-card-"]' in css  # 카드 모양은 컨테이너에만([바꾸기] 버튼 key가 card-…-edit)

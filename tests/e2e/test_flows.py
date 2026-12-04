@@ -36,7 +36,7 @@ def test_general_paths_save_switch_and_load(app_server, page: Page, monkeypatch)
     expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)
 
     click(page.get_by_role("button", name="조례 기준으로 확인"))
-    expect(page.get_by_label("주소")).to_have_value("서울 종로구 청운동 1", timeout=WAIT)  # 앞에서 넣은 주소가 그대로 있다
+    expect(page.locator(".card-sum", has_text="청운동 1").first).to_be_visible(timeout=WAIT)  # 확인한 주소는 「주소」 카드 요약으로 남는다  # 앞에서 넣은 주소가 그대로 있다
 
     sheet = open_s1(page)  # 저장된 이전 작업: 행을 누르면 그 결과(G2-5)로
     expect(sheet.locator(".row")).to_have_count(1, timeout=WAIT)

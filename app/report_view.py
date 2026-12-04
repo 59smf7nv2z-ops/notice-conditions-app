@@ -49,7 +49,7 @@ def _basic(ctx: Ctx, data: report.ReportInput) -> None:
     st.download_button(
         "기본 보고서 내려받기 (Word)", lambda: report.build(s),
         file_name=f"{ctx.sigungu_name}_{ctx.eval_date:%Y%m%d}_안내대상_보고.docx",
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", on_click="ignore", key="rp-basic-dl",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", on_click="ignore", key="rp-basic-dl", type="primary", icon=":material/download:",
     )
 
 

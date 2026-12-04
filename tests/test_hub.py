@@ -68,7 +68,10 @@ def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  #
     at.button(key="general.check-go").click().run()
     assert not at.exception and calls == [{"platGbCd": "0", "bun": "0012", "ji": "0003"}]
     assert any("st-badge" in m.value and "해당 가능" in m.value for m in at.markdown) and any("지자체 심사" in c.value for c in at.caption)  # 심사 안내는 조용한 문단
-    assert at.button(key="g-to-support").proto.type == "primary" and at.button(key="general.check-go").proto.type == "secondary"  # 파랑은 하나
+    assert at.button(key="g-to-support").proto.type == "primary"  # 파랑은 결과 카드의 다음 동작 하나
+    assert at.button(key="card-g1addr-edit") and not any(b.key == "general.check-go" for b in at.button)  # 주소 카드는 접힌다
+    table = " ".join(str(d.value.to_dict()) for d in at.dataframe)
+    assert "충족" in table and "PASS" not in table and "None" not in table  # 엔진 값(PASS·None)이 시민에게 보이지 않는다
     assert at.session_state["shared.region"] == {"sigungu_cd": "11110"}
     at.button(key="g-to-support").click().run()
     assert at.session_state["general.step"] == "support" and at.session_state["shared.address"]["bun"] == 12

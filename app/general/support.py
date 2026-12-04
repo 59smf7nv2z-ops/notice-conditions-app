@@ -24,7 +24,7 @@ from core.store import usage
 
 HUNTS, NOTICE, CHECK, AUTO = "general.hunts", "general.notice", "general.support_check", "general.autosearch"
 REGION_EDIT, PICK_EDIT = "g2-region-edit", "g2-pick-edit"  # 접힌 「지역」·「공고 고르기」 카드를 다시 연 상태
-STEPS = ("지역", "공고 고르기", "조건 확인", "내 건물")
+STEPS = ("지역", "공고 고르기", "공고 조건", "내 건물")  # 카드 이름과 같게
 
 
 def _prefill(force: bool = False) -> None:
@@ -84,20 +84,19 @@ def _search(sgg: str, label: str, refresh: bool = False) -> None:
 
 
 def _no_result(sgg: str, label: str, message: str) -> None:
-    """결과 없음(「공고 고르기」 카드 안): 다시 찾기 / 다른 지역 / 조례 기준으로 확인."""
-    st.warning(f"{label}의 지원 사업 공고를 찾지 못했습니다. {message}")
+    """결과 없음(「공고 고르기」 카드 안): 다시 찾기 / 조례 기준으로 확인. 다른 지역은 위 「지역」 카드의 [바꾸기]."""
+    st.warning(f"{label} 지원 사업 공고를 찾지 못했습니다.")
+    why = message.partition("이 지역 공고를 찾지 못했습니다.")[0].strip()  # 검색 실패·허용량 같은 까닭만 덧붙인다
+    if why:
+        st.caption(why)
     row = st.container(horizontal=True)
     if row.button("다시 찾기", key="g-none-retry"):
         _search(sgg, label, refresh=True)
         st.rerun()
-    if row.button("다른 지역", key="g-none-region"):
-        for k in ("g-sido", "g-sgg"):
-            st.session_state.pop(k, None)
-        st.rerun()
     if row.button("조례 기준으로 확인", key="g-none-ordinance", type="primary"):
         st.session_state["general.step"] = "my_building"  # 경로 1(주소로 조례 기준 해당 여부)
         st.rerun()
-    st.caption("지자체 대표 연락처 안내는 준비 중이니 시·군·구청 건축 부서에 직접 문의해 주세요.")
+    st.caption("시·군·구청 건축 부서에 문의해도 됩니다.")
 
 
 def _pick_and_extract(sgg: str, res: nh.HuntResult) -> None:
@@ -218,9 +217,8 @@ def _cards(ss) -> int:
     if edited is not chosen["notice"]:
         _set_notice(sgg, edited, chosen["sources"], chosen.get("pick"))
         st.rerun()
-    with ui.card("g2addr", "내 건물"):
-        check = my_building.address_box(CHECK, chosen["notice"])
+    check = my_building.address_card(CHECK, "g2addr", "내 건물", chosen["notice"])
     if check is None:
         return 3
-    result.render(check, chosen["notice"], chosen["sources"], key="g-s")
+    result.render(check, chosen["notice"], chosen["sources"], key="g-s", note=ss.get(f"{CHECK}-note"))
     return 4

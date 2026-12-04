@@ -16,25 +16,27 @@ html { accent-color: var(--accent); }
 /* ── 글자 위계: 화면 제목 하나(h3 '###'·subheader), 카드 제목, 그 아래 소제목 ── */
 [data-testid="stMain"] h3 { font-size: 26px; line-height: 1.3; letter-spacing: -0.02em; text-wrap: balance; }
 [class*="st-key-card-"] h3 { font-size: 18px; letter-spacing: -0.01em; padding: 0; }
+[data-testid="stVerticalBlock"][class*="st-key-card-"] [data-testid="stHeading"] { margin-bottom: 8px; }  /* 카드 제목과 첫 내용 사이 */
 [class*="st-key-card-"] h4, [class*="st-key-card-"] h5 { font-size: 16px; letter-spacing: 0; }
 [data-testid="stMain"] p { text-wrap: pretty; }
 [data-testid="stCaptionContainer"] { color: var(--ink-2); }
 [data-testid="stWidgetLabel"] p { font-size: 15px; font-weight: 600; color: var(--ink); }
 
 /* ── 단계 카드: 지금 결정은 열린 카드 하나, 지나온 결정은 요약 한 줄(app/ui.py card) ── */
-[class*="st-key-card-"] {
+[data-testid="stVerticalBlock"][class*="st-key-card-"] {
   background: var(--surface); border: 1px solid var(--line) !important; border-radius: var(--r-lg) !important;
   padding: 24px 28px !important; gap: 14px;
 }
-[class*="st-key-card-"][class*="-done-"] { padding: 12px 16px 12px 24px !important; }
-[class*="st-key-card-"][class*="-off-"] { background: transparent; padding: 14px 24px !important; }
-[class*="st-key-card-"][class*="-off-"] h3 { color: var(--ink-2); font-weight: 600; }
+[data-testid="stVerticalBlock"][class*="st-key-card-done-"] { padding: 10px 16px 10px 24px !important; gap: 0; }
+[data-testid="stVerticalBlock"][class*="st-key-card-off-"] { background: transparent; padding: 14px 24px !important; }
+[class*="st-key-card-done-"] [data-testid="stHorizontalBlock"], [class*="st-key-card-done-"] [class*="st-key-"]:has(> .card-sum) { flex-wrap: nowrap; }
+[class*="st-key-card-off-"] h3 { color: var(--ink-2); font-weight: 600; }
 .card-sum { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0; }
 .card-sum b { font-weight: 700; font-size: 16px; }
 .card-sum span { color: var(--ink-2); font-size: 15px; }
 .card-sum .ok { color: var(--accent); font-weight: 700; }
 @keyframes card-in { from { opacity: 0; transform: translateY(8px); } }
-[class*="st-key-card-"][class*="-on-"] { animation: card-in 320ms var(--ease) backwards; }
+[class*="st-key-card-on-"] { animation: card-in 320ms var(--ease) backwards; }
 
 /* ── 버튼: 파랑 채움은 화면에 하나(주 동작). 나머지는 흰 바탕+선, 링크형은 밑줄 ── */
 [data-testid="stMain"] button[data-testid^="stBaseButton"] { font-weight: 600; transition: background-color 160ms, border-color 160ms, color 160ms, transform 120ms; }
@@ -58,6 +60,15 @@ html { accent-color: var(--accent); }
 [class*="st-key-danger-"] button[data-testid="stBaseButton-primary"]:hover:not(:disabled) { background: #a51f25; border-color: #a51f25; }
 
 /* ── 입력: 높이 44, 짙은 선, 초점은 파랑 ───────────────────────────────── */
+[data-testid="stMain"] [data-baseweb="select"] > div > div, [data-testid="stTextArea"] textarea { background: var(--surface) !important; }
+[data-testid="stMain"] [data-baseweb="tag"] { background: var(--accent-soft) !important; color: var(--accent) !important; }
+[data-testid="stMain"] [data-baseweb="tag"] span, [data-testid="stMain"] [data-baseweb="tag"] svg { color: var(--accent) !important; }
+[data-testid="stFileUploaderDropzone"] { background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--r); }
+[data-testid="stFileUploaderDropzoneInstructions"] small { display: none; }
+[data-testid="stFileUploaderDropzoneInstructions"] span { font-size: 0; }
+[data-testid="stFileUploaderDropzoneInstructions"] span::after { content: "파일을 여기에 끌어다 놓으세요"; font-size: 15px; color: var(--ink-2); }
+[data-testid="stFileUploaderDropzone"] button[data-testid="stBaseButton-secondary"] { font-size: 0; }
+[data-testid="stFileUploaderDropzone"] button[data-testid="stBaseButton-secondary"]::after { content: "파일 고르기"; font-size: 15px; }
 [data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"], [data-testid="stDateInput"] [data-baseweb="input"],
 [data-testid="stMain"] [data-baseweb="select"] > div, [data-testid="stTextArea"] [data-baseweb="textarea"] {
   border-color: var(--line-strong) !important; border-radius: var(--r-sm) !important; background: var(--surface) !important;
@@ -88,7 +99,7 @@ html { accent-color: var(--accent); }
 [data-testid="stMarkdownContainer"] span[class*="Badge"], [data-testid="stMarkdownContainer"] .stMarkdownBadge { font-weight: 600; }
 [data-testid="stToast"] { border-radius: var(--r); box-shadow: var(--shadow-float); }
 /* 공고 근거 강조(조건 검수): 옅은 파랑 바탕 + 테두리 */
-[class*="st-key-ev-"] { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, #fff); border-radius: var(--r-sm); padding: 6px 10px; }
+[class*="st-key-ev-"] { background: var(--accent-soft); border-radius: var(--r-sm); padding: 6px 10px; }
 /* 일반인 화면: 가운데 좁은 기둥(셸 카드 폭 계열) */
 [class*="st-key-gpage"] { max-width: 760px; margin-inline: auto; }
 /* 카드 안 묶음: 테두리 상자(카드 안 카드) 대신 위 구분선 */
@@ -116,7 +127,7 @@ html { accent-color: var(--accent); }
 [class*="st-key-stepnav-"] button { border-radius: 999px !important; min-height: 0 !important; padding: 5px 14px !important;
   background: transparent !important; border: 1px solid transparent !important; color: var(--ink) !important; }
 [class*="st-key-stepnav-"] button p { font-size: 15px; font-weight: 600; }
-[class*="st-key-stepnav-"] button:hover:not(:disabled) { border-color: var(--line-strong) !important; background: var(--surface) !important; }
+[class*="st-key-stepnav-"] [class*="st-key-step-"]:not([class*="-cur"]) button:hover:not(:disabled) { border-color: var(--line-strong) !important; background: var(--surface) !important; }
 [class*="st-key-stepnav-"] [class*="-cur"] button { background: var(--accent-soft) !important; color: var(--accent) !important; border-color: color-mix(in srgb, var(--accent) 30%, #fff) !important; }
 [class*="st-key-stepnav-"] button:disabled { color: var(--ink-2) !important; opacity: .6; }
 [class*="st-key-stepnav-"] .st-key-open-report { margin-left: auto; }  /* 막대 오른쪽 끝의 조용한 동작(보고서) */
@@ -166,10 +177,14 @@ details > summary [data-testid="stExpanderIcon"] { transition: transform 260ms v
 /* ── 좁은 화면 ────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding-left: 12px; padding-right: 12px; }
-  [class*="st-key-card-"] { padding: 18px 16px !important; }
-  [class*="st-key-card-"][class*="-done-"] { padding: 10px 12px 10px 16px !important; }
+  [data-testid="stVerticalBlock"][class*="st-key-card-"] { padding: 18px 16px !important; }
+  [data-testid="stVerticalBlock"][class*="st-key-card-done-"] { padding: 8px 12px 8px 16px !important; }
   [data-testid="stMain"] h3 { font-size: 22px; }
   [class*="st-key-card-"] h3 { font-size: 18px; }  /* 위 규칙과 같은 무게라 카드 제목을 다시 적는다 */
+  [class*="st-key-stepnav-"] { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  [class*="st-key-stepnav-"] [class*="st-key-step-"]::before { flex: 0 0 12px; width: 12px !important; }
+  .st-key-w3-counts [data-testid="stColumn"] { min-width: calc(33% - 1rem) !important; flex: 1 1 calc(33% - 1rem) !important; }
+  .st-key-w3-counts [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 8px 12px; }
 }
 
 /* ── 움직임 줄이기: 화면·카드·막대·팝오버 움직임을 모두 끈다(실행 중 회전만 느리게 남김) ── */

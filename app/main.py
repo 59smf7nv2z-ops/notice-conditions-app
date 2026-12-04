@@ -86,7 +86,7 @@ def work() -> None:
         st.button("보고서 만들기", icon=":material/summarize:", key="open-report", type="tertiary",
                   on_click=lambda: ss.update(report_from=section, screen="report"))
 
-    motion.step_bar(section, nav={
+    motion.step_bar(section, steps=motion.STEPS_UPLOAD if ss.get(home.MODE_KEY) == "upload" else motion.STEPS, nav={
         1: lambda: ss.update(stage="home"),
         2: lambda: ss.update(screen="region"),
         3: lambda: ss.update(screen="letters"),

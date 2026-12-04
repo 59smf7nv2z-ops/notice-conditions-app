@@ -431,7 +431,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             "안내문마다 맨 위에 마감된 공고라고 적습니다."
         )
     if ctx.notice is None:
-        st.info("공고가 없어 접수기간·신청방법 등은 '(공고 확인 필요)'로 표시됩니다.")
+        st.caption("공고가 없어 접수기간·신청방법 등은 '(공고 확인 필요)'로 표시됩니다.")
     if ctx.test_mode:
         st.warning("시험용(다른 지역 공고) 결과입니다. 실제 발송용으로 쓰지 마세요.")
 
@@ -441,7 +441,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         filters = _filters(ctx, res.df)
         rows = targets.apply(res.df, filters)
         sendable = int(res.df["status"].isin(targets.SENDABLE).sum())
-        st.markdown(f"조회 **{len(res.df):,}** → 안내 가능 **{sendable:,}** → 조건 적용 **{len(rows):,}**건")
+        st.markdown(f"조회 **{len(res.df):,}**건 중 안내 가능 **{sendable:,}**건, 조건 적용 **{len(rows):,}**건")
         if rows.empty:
             st.info("조건에 맞는 건물이 없습니다. 판정 상태나 조건을 바꿔 보세요.")
     if rows.empty:

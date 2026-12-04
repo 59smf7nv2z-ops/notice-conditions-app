@@ -155,6 +155,7 @@ def test_home_opens_the_card_picked_in_w0(fakes, wheels):
     assert not at.get("file_uploader") and not any(b.key.startswith("home-pick-") for b in at.button)
     at = open_home("upload")
     assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader) and at.get("file_uploader")
+    assert at.button(key="step-1-cur").label == "1 공고·조회 범위"  # 공고 업로드는 1단계가 공고 올리기·검수·조회 범위
     at = open_home(None)
     assert at.session_state["shared.mode"] == "work" and any(h.value == "소규모 노후 건축물 검색" for h in at.subheader)
 

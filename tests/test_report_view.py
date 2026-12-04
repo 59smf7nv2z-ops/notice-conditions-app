@@ -28,7 +28,7 @@ def test_basic_report_downloads_without_llm(fakes, monkeypatch):  # noqa: F811
     monkeypatch.setattr(factory, "get_provider", lambda *a, **k: (_ for _ in ()).throw(AssertionError("LLM 호출")))
     at = open_report(run_query(open_work()))
     btn = next(d for d in at.download_button if d.label.startswith("기본 보고서 내려받기"))
-    assert not btn.disabled
+    assert not btn.disabled and btn.proto.type == "primary"  # 보고서 카드의 파랑 버튼 하나
 
 
 def test_template_report_flow_with_mock_llm(fakes, member):  # noqa: F811

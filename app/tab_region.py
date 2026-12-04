@@ -22,7 +22,7 @@ STATUS_ORDER = ["CANDIDATE", "NEEDS_CHECK", "ORDINANCE_ONLY", "NOT_ELIGIBLE"]
 def banners(ctx: Ctx) -> None:
     n, o = ctx.notice, ctx.ordinance
     if n is None:
-        st.info("공고가 없어 조례 기준으로 판정합니다." if o else "공고와 조례가 없어 법정 기준(사용승인 후 30년 이상)으로 판정합니다.")
+        st.caption("공고가 없어 조례 기준으로 판정합니다." if o else "공고와 조례가 없어 법정 기준(사용승인 후 30년 이상)으로 판정합니다.")
     else:
         badges = []
         if not n.reviewed:
@@ -228,7 +228,7 @@ def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
         return res, view
 
     s = res.stats
-    cols = st.columns(5)
+    cols = st.container(key="w3-counts").columns(5)
     cols[0].metric("총 건물 수", f"{s['TOTAL']:,}")
     for c, code in zip(cols[1:], STATUS_ORDER):
         c.metric(status_labels(ctx.basis)[code], f"{s[code]:,}")

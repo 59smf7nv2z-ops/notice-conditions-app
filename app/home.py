@@ -123,7 +123,7 @@ def _upload_panel() -> None:
     name = (n.program_name or n.notice_id) if n else ""
     if n is None or ss.get(UPLOAD_EDIT) == n.notice_id:
         with ui.card("w1file", "공고 올리기"):
-            st.caption("HWP·HWPX·PDF·DOCX·XLSX·이미지를 올릴 수 있습니다. 여러 파일은 한 공고로 묶어 추출하고, 공고의 지자체를 조회 범위에 넣습니다.")
+            st.caption("HWP·HWPX·PDF·DOCX·XLSX·이미지를 올리면 여러 파일도 한 공고로 묶어 조건을 뽑습니다.")
             tab_upload.upload_box("home")
         if n is None:
             return
@@ -153,8 +153,8 @@ def render() -> None:
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
     nav = {2: lambda: ss.update(stage="work", screen="region"),
            3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None
-    motion.step_bar("home", nav=nav)
-    st.subheader(TITLES[mode])
+    st.subheader(TITLES[mode])  # 제목 → 단계 막대: 작업 화면(지역 제목 → 막대)과 막대 자리가 같다
+    motion.step_bar("home", nav=nav, steps=motion.STEPS_UPLOAD if mode == "upload" else motion.STEPS)
     if mode == "region":
         _region_panel()
     elif mode == "upload":

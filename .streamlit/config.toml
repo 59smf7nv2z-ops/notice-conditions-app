@@ -44,3 +44,6 @@ redTextColor = "#c2272d"
 grayColor = "#6b7280"
 grayBackgroundColor = "#f0f1f3"
 grayTextColor = "#58616a"
+
+[client]
+toolbarMode = "minimal"  # 오른쪽 위 Deploy·⋮ 메뉴를 숨긴다(시민·실무자 화면에 개발 도구가 보이지 않게)

@@ -131,7 +131,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
 
     if parcels.empty:
         if res is None or res.df.empty:
-            st.info("'건축물대장 조회'를 누르거나 지도에서 읍·면·동 경계를 눌러 조회하세요.")
+            st.caption("'건축물대장 조회'를 누르거나 지도에서 읍·면·동 경계를 눌러 조회하세요.")
         return
     missing = parcels[parcels["geo_status"] == "좌표 없음"]
     if not missing.empty:

@@ -36,7 +36,7 @@ def render(n: NoticeConditions, sources: list[tuple[str, str]], *, allow_direct_
     if n.evidence:
         with st.expander("원문 근거"):
             for k, v in n.evidence.items():
-                st.markdown(f"**{FIELD_LABELS.get(k, k)}** — {v}")
+                st.markdown(f"**{FIELD_LABELS.get(k, k)}** · {v}")
     if not allow_direct_edit:
         return n
     with st.expander("조건 직접 고치기"), st.form(f"{key}-edit"):

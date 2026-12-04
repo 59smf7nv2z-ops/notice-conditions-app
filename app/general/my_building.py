@@ -60,13 +60,13 @@ def lookup(text: str, key: str, notice: NoticeConditions | None = None, refresh:
 
 def address_box(key: str, notice: NoticeConditions | None = None) -> general.GeneralResult | None:
     """「주소」 카드 안: 주소 칸(앞에서 확인한 주소를 채워 둔다) + 확인하기 · 대장 다시 조회. 결과(없으면 None).
-    결과가 나오면 확인하기는 흰 버튼이 된다(파랑은 다음 동작 하나). 다른 주소를 이어 보는 일이 잦아 이 카드는 접지 않는다."""
+    [바꾸기]로 다시 열었을 때만 결과가 남아 있다: 그때는 확인하기가 흰 버튼이고 대장 다시 조회가 보인다."""
     ss = st.session_state
     prev = ss.get("shared.address")
     if prev and not ss.get(f"{key}-addr"):
         ss[f"{key}-addr"] = address.Lot(**prev).address
     st.caption(address.HELP)
-    text = st.text_input("주소", key=f"{key}-addr")
+    text = st.text_input("지번 또는 도로명 주소", key=f"{key}-addr")  # 카드 제목 '주소'와 같은 말을 되풀이하지 않는다
     row = st.container(horizontal=True)
     # 비활성으로 두지 않는다: 글자는 칸을 벗어날 때 확정돼서, 치자마자 누르면 비활성 버튼이 클릭을 먹는다(빈 칸은 resolve가 알린다)
     go = row.button("확인하기", key=f"{key}-go", type="secondary" if ss.get(key) is not None else "primary")
@@ -74,27 +74,36 @@ def address_box(key: str, notice: NoticeConditions | None = None) -> general.Gen
     if go or again:
         lookup(text, key, notice, refresh=bool(again))
         if ss.get(key) is not None:
-            st.rerun()  # 확인하기를 흰 버튼으로 다시 그린다(파랑은 결과 카드의 다음 동작 하나)
-    if ss.get(key) is not None and ss.get(f"{key}-note"):
-        st.warning(ss[f"{key}-note"])
+            ss.pop(f"{key}-edit", None)
+            st.rerun()  # 주소 카드를 요약 한 줄로 접어 다시 그린다(파랑은 결과 카드의 다음 동작 하나)
     return ss.get(key)
 
 
-STEPS = ("주소", "결과")
+def address_card(key: str, card: str, title: str, notice: NoticeConditions | None = None) -> general.GeneralResult | None:
+    """「주소」 카드: 결과가 있으면 '주소 [바꾸기]' 한 줄로 접고, 없거나 [바꾸기]를 누르면 연다."""
+    ss = st.session_state
+    res = ss.get(key)
+    if res is not None and not ss.get(f"{key}-edit"):
+        ui.card(card, title, state="done", summary=res.address, on_edit=lambda: ss.update({f"{key}-edit": True}))
+        return res
+    with ui.card(card, title):
+        return address_box(key, notice)
+
+
+STEPS = ("주소", "예비 확인 결과")  # 카드 이름과 같게
 
 
 def render() -> None:
     ss = st.session_state
     st.subheader("내 건물 확인하기")
     bar = st.container()  # 단계 막대는 확인 결과가 정해진 뒤에 채운다
-    with ui.card("g1addr", "주소"):
-        res = address_box(CHECK)
+    res = address_card(CHECK, "g1addr", "주소")
     with bar:
         motion.step_bar(2 if res is not None else 1, steps=STEPS, of={1: 1, 2: 2}, scope="g1")
     if res is None:
         ui.card("g1res", "예비 확인 결과", state="off")
         return
-    row = result.render(res, key="g-b")
+    row = result.render(res, key="g-b", note=ss.get(f"{CHECK}-note"))
     if row.button("이 지역 지원 사업 찾기", key="g-to-support", type="primary"):
         # 지역·주소는 shared.region·shared.address로 넘어가고, 그 지역 지원 사업을 바로 찾는다
         ss.update({"general.step": "support", "general.autosearch": ss["shared.region"]["sigungu_cd"]})

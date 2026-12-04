@@ -13,7 +13,7 @@ import streamlit as st
 from core import notice_hunter as nh
 from core import source_check
 
-KIND = {"news": ":gray-badge[뉴스]", "web": ":blue-badge[웹문서]", "bojo": ":violet-badge[보조사업]"}
+KIND = {"news": ":gray-badge[뉴스]", "web": ":gray-badge[웹문서]", "bojo": ":violet-badge[보조사업]"}
 SHOW_FIRST = 8  # 목록 앞에서 바로 보이는 글 수(나머지는 접어 둔다)
 MAX_PICK = 6  # 한 번에 추출할 수 있는 글 수(글마다 LLM 1회)
 

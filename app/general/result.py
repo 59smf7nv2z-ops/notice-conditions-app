@@ -25,9 +25,28 @@ def from_payload(p: dict) -> tuple[general.GeneralResult, NoticeConditions | Non
     return general.GeneralResult.from_payload(p["result"]), NoticeConditions.model_validate(n) if n else None, [tuple(s) for s in p.get("sources", [])]
 
 
-def render(res: general.GeneralResult, notice: NoticeConditions | None = None, sources: list[tuple[str, str]] = (), *, key: str):
-    """결과 카드. 맨 아래 동작 줄(결과 저장)을 돌려준다: 부르는 쪽이 다음 동작 버튼을 같은 줄에 더한다."""
+RESULT_TEXT = {"PASS": "충족", "FAIL": "미충족", "UNKNOWN": "확인 필요"}  # 판정 엔진 값 → 시민에게 보이는 말(표시만)
+
+
+def _checks(rows: list[dict]) -> list[dict]:
+    return [{k: (RESULT_TEXT.get(v, v) if k == "결과" else "" if v is None else v) for k, v in r.items()} for r in rows]
+
+
+def _building(b) -> None:
+    st.write(f"주용도 {b.use or '-'} · 구조 {b.structure or '-'} · 사용승인 {b.approval or '-'}"
+             f"{f' ({b.age}년 경과)' if b.age is not None else ''} · 지상 {b.floors or '-'} · 연면적 {b.area or '-'}")
+    if b.reason:
+        st.caption(b.reason)
+    if b.checks:
+        st.dataframe(_checks(b.checks), hide_index=True, use_container_width=True)
+
+
+def render(res: general.GeneralResult, notice: NoticeConditions | None = None, sources: list[tuple[str, str]] = (), *, key: str,
+           note: str | None = None):
+    """결과 카드. 맨 아래 동작 줄(결과 저장)을 돌려준다: 부르는 쪽이 다음 동작 버튼을 같은 줄에 더한다. note: 주소 확인 때 붙은 주의."""
     with ui.card(f"{key}-res", "예비 확인 결과"):
+        if note:
+            st.warning(note)
         _body(res, notice, sources)
         row = st.container(horizontal=True, vertical_alignment="center")
         _save(row, res, notice, sources, key)
@@ -41,14 +60,13 @@ def _body(res: general.GeneralResult, notice: NoticeConditions | None, sources: 
         st.markdown(ui.status_badge(res.status, res.label, big=True), unsafe_allow_html=True)
     st.markdown(f"**{res.address}** · 판정 기준 {res.basis_name} · 기준일 {res.eval_date}")
     if res.buildings:
-        for i, b in enumerate(res.buildings[:SHOW]):
-            with st.expander(f"{b.name} — {b.label}", expanded=i == 0):
-                st.write(f"주용도 {b.use or '-'} · 구조 {b.structure or '-'} · 사용승인 {b.approval or '-'}"
-                         f"{f' ({b.age}년 경과)' if b.age is not None else ''} · 지상 {b.floors or '-'} · 연면적 {b.area or '-'}")
-                if b.reason:
-                    st.caption(b.reason)
-                if b.checks:
-                    st.dataframe(b.checks, hide_index=True, use_container_width=True)
+        first, *rest = res.buildings[:SHOW]
+        if rest:
+            st.markdown(f"**{first.name}** · {first.label}")
+        _building(first)  # 첫 건물(가장 앞선 상태)은 카드 안에 바로, 나머지 동은 접어 둔다
+        for b in rest:
+            with st.expander(f"{b.name} · {b.label}"):
+                _building(b)
         if len(res.buildings) > SHOW:
             st.caption(f"이 필지의 건물 {len(res.buildings)}동 중 {SHOW}동만 보입니다. 해당 가능·확인 필요인 건물이 앞에 있습니다.")
     st.caption(general.NOTICE_ONLY)  # 심사 안내는 조용한 문단
