@@ -1,13 +1,39 @@
-"""2단계 '후보 목록·지도' 한 화면: 위에서 아래로 조회·판정과 현황 → [지도 좌표 불러오기] → 지도(왼쪽)·선택한 동/건물(오른쪽) → 후보 표."""
+"""2단계 '후보 건물': 카드 「조회 범위」(읍·면·동·공고·판정 설정, 조회 뒤에는 요약 한 줄로 접힘) → 카드 「후보 건물」
+(판정 근거·현황 → 지도(왼쪽)·선택한 동/건물(오른쪽) → 대조표·내려받기 → [안내문 만들기])."""
 
 from __future__ import annotations
 
-from app import map_view, tab_region
+import streamlit as st
+
+from app import map_view, region_picker, sidebar, tab_region, ui
 from app.state import Ctx
 
 
-def render(ctx: Ctx) -> None:
-    res, view = tab_region.query_block(ctx)
-    map_view.render(ctx, res)  # 결과가 없어도 경계는 그린다(지도에서 동을 눌러 조회할 수 있게)
-    if res is not None and not res.df.empty:
-        tab_region.result_list(ctx, res, view)
+def _summary(ctx: Ctx) -> str:
+    """접힌 조회 범위 카드 한 줄. 지역은 위 제목에 있으니 되풀이하지 않는다."""
+    n = ctx.notice
+    basis = f"'{n.program_name or n.notice_id}' 공고 기준" if n else "조례 기준" if ctx.ordinance else "법정 기준"
+    return f"읍·면·동 {len(ctx.bjdong_cds)}곳 · {basis}"
+
+
+def render() -> Ctx:
+    ss = st.session_state
+    has = bool(ss["queried"].get(region_picker.current().sigungu_cd))
+    open_ = not has or ss.get(tab_region.EDIT, False)  # 조회 전이거나 [바꾸기]를 눌렀을 때만 펼친다
+    if open_:
+        with ui.card("w3scope", "조회 범위"):
+            ctx = sidebar.render(show=True)
+            tab_region.query_controls(ctx)
+    else:
+        ctx = sidebar.render(show=False)
+        ui.card("w3scope", "조회 범위", state="done", summary=_summary(ctx), on_edit=lambda: ss.update({tab_region.EDIT: True}))
+    with ui.card("w3result", "후보 건물"):
+        tab_region.banners(ctx)
+        res, view = tab_region.results_head(ctx)
+        map_view.render(ctx, res)  # 결과가 없어도 경계는 그린다(지도에서 동을 눌러 조회할 수 있게)
+        if res is not None and not res.df.empty:
+            tab_region.result_list(ctx, res, view)
+        if has:
+            st.button("안내문 만들기", type="secondary" if open_ else "primary", key="to-letters",
+                      on_click=lambda: ss.update(screen="letters"))
+    return ctx

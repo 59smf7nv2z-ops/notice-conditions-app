@@ -46,7 +46,7 @@ def test_saved_first_flow(app_server, page: Page, tmp_path):
     expect(page.get_by_text("사용승인 후 40년 이상").first).to_be_visible(timeout=WAIT)
 
     page.get_by_role("button", name="불러오기").first.click()
-    expect(page.get_by_role("button", name="상급자 보고서")).to_be_visible(timeout=WAIT)  # 작업 화면에만 있는 버튼
+    expect(page.get_by_role("button", name="보고서 만들기")).to_be_visible(timeout=WAIT)  # 작업 화면에만 있는 버튼
     manage(page)
     expect(group).to_be_visible(timeout=WAIT)
     page.get_by_role("button", name="삭제").first.click()
@@ -68,8 +68,8 @@ def test_ordinance_fallback_naming(app_server, page: Page, monkeypatch):
     page.keyboard.type("청운동")
     page.keyboard.press("Enter")
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="③ 후보 건물 찾기 →").click(timeout=WAIT)
-    page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
+    page.get_by_role("button", name="후보 건물 찾기").click(timeout=WAIT)
+    page.get_by_role("button", name="건축물대장 조회", exact=True).click(timeout=WAIT)
     expect(page.get_by_text("소규모 노후 건축물").first).to_be_visible(timeout=WAIT)
     main = page.locator('[data-testid="stMain"]')
     assert "1차 후보" not in main.inner_text()

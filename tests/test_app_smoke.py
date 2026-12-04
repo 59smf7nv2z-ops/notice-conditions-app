@@ -127,7 +127,10 @@ def open_work(sgg: str = "11110", dongs: list[str] | None = None, all_dongs: boo
 
 
 def run_query(at: AppTest) -> AppTest:
-    next(b for b in at.button if b.label == "조회·판정").click().run()
+    """조회 범위 카드의 '건축물대장 조회'. 조회 뒤 접힌 카드는 [바꾸기]로 다시 연다."""
+    if not any(b.label == "건축물대장 조회" for b in at.button):
+        at.button(key="card-w3scope-edit").click().run()
+    next(b for b in at.button if b.label == "건축물대장 조회").click().run()
     assert not at.exception
     return at
 
@@ -230,8 +233,25 @@ def test_letters_and_map_sections_use_session_result(fakes):
     assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
     assert not at.exception and not at.segmented_control  # ②는 후보 목록과 지도가 한 화면
-    assert any("지도 좌표 불러오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
+    assert any(b.label == "지도에 건물 표시" for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
     assert fakes == ["10100"]
+
+
+def test_scope_card_folds_after_query(fakes):
+    """조회 범위 카드: 조회 전에는 열려 '건축물대장 조회'가 파랑, 조회 뒤에는 요약 한 줄로 접히고 '안내문 만들기'만 파랑."""
+    at = open_work()
+    assert any(h.value == "조회 범위" for h in at.subheader)
+    assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
+    run_query(at)
+    assert not any(b.label == "건축물대장 조회" for b in at.button)
+    assert any("card-sum" in m.value and "읍·면·동" in m.value and "조례 기준" in m.value for m in at.markdown)
+    assert at.button(key="to-letters").proto.type == "primary"
+    assert any(h.value == "후보 건물" for h in at.subheader)
+    at.button(key="card-w3scope-edit").click().run()  # 바꾸기: 다시 열면 조회 버튼이 파랑, 안내문 만들기는 흰 버튼
+    assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
+    assert at.button(key="to-letters").proto.type == "secondary"
+    at.button(key="to-letters").click().run()
+    assert at.session_state["screen"] == "letters" and not at.exception
 
 
 def csvs(at):
@@ -317,16 +337,16 @@ def test_home_review_editor_shows_period_warning_and_sources(fakes):
     at.session_state["region"] = {"sgg": "30140", "all": True, "dongs": [], "v": 4}
     at.run()
     assert not at.exception
-    assert any("② 조건 검수" in m.value for m in at.markdown)
+    assert any(h.value == "조건 확인·검수" for h in at.subheader)
     warnings = " ".join(w.value for w in at.warning)
     if date.today() > date(2026, 9, 30):
-        assert "사업기간 아님" in warnings
+        assert "지금은 사업 기간이 아닙니다" in warnings
     assert any("[출처 1]" in m.value and "djjunggu" in m.value for m in at.markdown)
     assert any(b.label == "검수 완료로 저장" for b in at.button)
 
 
 def test_upload_review_then_start(fakes, member):
-    """공고 업로드 → 추출(초안) → ② 검수 저장(계정에 저장) → 대상 시·군·구·읍·면·동 → ③ 후보 건물 찾기. 새 초안이 오면 다시 잠긴다."""
+    """공고 업로드 → 추출(초안) → 조건 확인·검수 저장(계정에 저장) → 조회 범위 → 후보 건물 찾기. 새 초안이 오면 다시 잠긴다."""
     from core.conditions import NoticeConditions
 
     n = NoticeConditions(notice_id="uploaded-review", local_gov="서울특별시 종로구", sigungu_codes=["11110"], min_years=30)
@@ -336,7 +356,7 @@ def test_upload_review_then_start(fakes, member):
     at.session_state["draft"] = draft
     at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
     at.run()
-    assert any("대상 시·군·구 확인" in m.value for m in at.markdown) and at.checkbox(key="home-all-11110").value is True
+    assert any(h.value == "조회 범위" for h in at.subheader) and at.checkbox(key="home-all-11110").value is True
     start = at.button(key="home-start")
     assert start.disabled is True
     assert any("검수 완료로 저장" in c.value for c in at.caption)  # 왜 잠겼는지 안내
@@ -349,7 +369,7 @@ def test_upload_review_then_start(fakes, member):
     assert at.button(key="home-start").disabled is False  # 저장 뒤에도 버튼이 남고 열린다(고른 읍·면·동 유지)
     assert at.checkbox(key="home-all-11110").value is True
     at.run()
-    assert any("검수 완료" in s.value for s in at.success)
+    assert any("card-sum" in m.value and "검수 완료" in m.value for m in at.markdown)  # 검수 카드는 요약 한 줄로 접힌다
     at.session_state["draft"] = dict(draft, notice=n.model_copy(update={"notice_id": "second"}))
     at.session_state["reviewed"] = None
     at.run()
@@ -397,19 +417,22 @@ def test_letters_pick_range_and_block_editor(fakes):
 
 
 def test_registry_cache_reused_across_sessions_and_refresh(fakes):
-    """다른 세션에서 같은 동을 조회하면 저장된 대장을 쓴다(API 0회). '대장 다시 조회'는 새로 받는다."""
+    """다른 세션에서 같은 동을 조회하면 저장된 대장을 쓴다(API 0회). '새로 조회'는 새로 받는다."""
     run_query(open_work())
     assert fakes == ["10100"]
     at = run_query(open_work())  # 새 세션(세션의 대장 없음)
-    assert fakes == ["10100"] and any("저장된 대장 1개 동" in c.value for c in at.caption)
+    assert fakes == ["10100"]
+    at.button(key="card-w3scope-edit").click().run()  # 조회 뒤 접힌 조회 범위 카드를 다시 연다
+    assert any("저장된 대장 1개 동" in c.value for c in at.caption)
     at.button(key="region-refresh").click().run()
     assert not at.exception and fakes == ["10100", "10100"]
 
 
 def test_query_conditions_live_in_region_screen_and_persist(fakes):
-    """좌측 사이드바 없이: 조건 칸은 '2 후보 목록·지도'에만 있고, 고른 값은 다른 화면에 다녀와도 남아 판정에 쓰인다."""
+    """좌측 사이드바 없이: 조건 칸은 '2 후보 건물'의 조회 범위 카드에만 있고, 고른 값은 다른 화면에 다녀와도 남아 판정에 쓰인다."""
     at = run_query(open_work())
     assert not at.sidebar.children
+    at.button(key="card-w3scope-edit").click().run()
     at.checkbox(key="opt-annex").check().run()
     at.button(key="step-3").click().run()
     assert not at.exception and not any(c.key == "opt-annex" for c in at.checkbox)

@@ -1,4 +1,4 @@
-"""일반인용 '예비 확인 결과(자가진단)': 경로 1·2와 저장된 작업 불러오기가 함께 쓴다. 기본 위젯만.
+"""일반인용 카드 「예비 확인 결과」(자가진단): 경로 1·2와 저장된 이전 작업 불러오기가 함께 쓴다.
 
 저장(회원): saved_works mode='general', kind='general_check', payload {result, notice, sources}.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app import account
+from app import account, ui
 from app.shared import conditions_panel
 from core import general
 from core.conditions import NoticeConditions
@@ -25,13 +25,22 @@ def from_payload(p: dict) -> tuple[general.GeneralResult, NoticeConditions | Non
     return general.GeneralResult.from_payload(p["result"]), NoticeConditions.model_validate(n) if n else None, [tuple(s) for s in p.get("sources", [])]
 
 
-def render(res: general.GeneralResult, notice: NoticeConditions | None = None, sources: list[tuple[str, str]] = (), *, key: str) -> None:
-    st.markdown("#### 예비 확인 결과(자가진단)")
-    st.markdown(f"**{res.address}** · 판정 기준: {res.basis_name} · 기준일 {res.eval_date}")
+def render(res: general.GeneralResult, notice: NoticeConditions | None = None, sources: list[tuple[str, str]] = (), *, key: str):
+    """결과 카드. 맨 아래 동작 줄(결과 저장)을 돌려준다: 부르는 쪽이 다음 동작 버튼을 같은 줄에 더한다."""
+    with ui.card(f"{key}-res", "예비 확인 결과"):
+        _body(res, notice, sources)
+        row = st.container(horizontal=True, vertical_alignment="center")
+        _save(row, res, notice, sources, key)
+    return row
+
+
+def _body(res: general.GeneralResult, notice: NoticeConditions | None, sources: list[tuple[str, str]]) -> None:
     if not res.buildings:
         st.warning("건축물대장에서 이 지번의 건물을 찾지 못했습니다. 지번을 확인하거나, 대장이 없는 건물인지 구청에 문의하세요.")
     else:
-        st.markdown(f"**결과: {res.label}**")
+        st.markdown(ui.status_badge(res.status, res.label, big=True), unsafe_allow_html=True)
+    st.markdown(f"**{res.address}** · 판정 기준 {res.basis_name} · 기준일 {res.eval_date}")
+    if res.buildings:
         for i, b in enumerate(res.buildings[:SHOW]):
             with st.expander(f"{b.name} — {b.label}", expanded=i == 0):
                 st.write(f"주용도 {b.use or '-'} · 구조 {b.structure or '-'} · 사용승인 {b.approval or '-'}"
@@ -41,14 +50,17 @@ def render(res: general.GeneralResult, notice: NoticeConditions | None = None, s
                 if b.checks:
                     st.dataframe(b.checks, hide_index=True, use_container_width=True)
         if len(res.buildings) > SHOW:
-            st.caption(f"이 필지의 건물 {len(res.buildings)}동 중 {SHOW}동만 보입니다(해당 가능·확인 필요가 앞).")
-    st.info(general.NOTICE_ONLY)
+            st.caption(f"이 필지의 건물 {len(res.buildings)}동 중 {SHOW}동만 보입니다. 해당 가능·확인 필요인 건물이 앞에 있습니다.")
+    st.caption(general.NOTICE_ONLY)  # 심사 안내는 조용한 문단
     if notice is not None:
         conditions_panel.contact(notice, list(sources))
+
+
+def _save(row, res: general.GeneralResult, notice: NoticeConditions | None, sources: list[tuple[str, str]], key: str) -> None:
     if not account.is_member():
-        st.caption("로그인하면 이 결과를 저장해 두고 '저장된 작업'에서 다시 볼 수 있습니다.")
+        st.caption("로그인하면 이 결과를 저장해 두고 첫 화면 아래 '저장된 이전 작업'에서 다시 볼 수 있습니다.")
         return
-    if st.button("이 결과 저장", key=f"{key}-save", icon=":material/bookmark:"):
+    if row.button("결과 저장", key=f"{key}-save", icon=":material/bookmark:"):
         title = f"{res.address} · {res.label}" + (f" · {notice.program_name or notice.notice_id}" if notice else "")
         saved.save_general(account.current()["account_id"], res.sigungu_cd, title, payload(res, notice, list(sources)))
-        st.success("저장했습니다. 위쪽 '저장된 작업'에서 다시 볼 수 있습니다.")
+        st.success("저장했습니다. 첫 화면 아래 '저장된 이전 작업'에서 다시 볼 수 있습니다.")

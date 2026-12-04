@@ -20,29 +20,29 @@ def test_general_paths_save_switch_and_load(app_server, page: Page, monkeypatch)
     signup(page, url, "general01")
     route(page, "내 건물 확인하기")
     page.get_by_label("주소").fill("서울 종로구 청운동 1")
-    click(page.get_by_role("button", name="확인", exact=True))
-    expect(page.get_by_text("결과: 해당 가능")).to_be_visible(timeout=WAIT)  # 1980년 사용승인 → 조례 기준 해당
-    click(page.get_by_role("button", name="이 결과 저장"))
+    click(page.get_by_role("button", name="확인하기", exact=True))
+    expect(page.locator(".st-badge", has_text="해당 가능")).to_be_visible(timeout=WAIT)  # 1980년 사용승인 → 조례 기준 해당
+    click(page.get_by_role("button", name="결과 저장", exact=True))
     expect(page.get_by_text("저장했습니다")).to_be_visible(timeout=WAIT)
 
-    click(page.get_by_role("button", name="이 지역 지원 사업 바로 보기 →"))
-    expect(page.get_by_role("heading", name="내 지역 지원 사업 보기")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_role("combobox", name="시·군·구")).to_have_value("종로구")  # 지역을 이어 받았다
+    click(page.get_by_role("button", name="이 지역 지원 사업 찾기", exact=True))
+    expect(page.get_by_role("heading", name="내 지역 지원 사업 찾기")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".card-sum", has_text="종로구").first).to_be_visible(timeout=WAIT)  # 검색한 「지역」 카드는 요약 한 줄로 접힌다  # 지역을 이어 받았다
     expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)  # 누르지 않아도 바로 검색 결과
 
     route(page, "소규모 노후 건축물 검색")  # 용도를 바꿨다 돌아와도 일반인용 화면·결과가 남아 있다
-    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="1 조회 범위")).to_be_visible(timeout=WAIT)
     route(page, "내 지역 지원 사업 찾기")
     expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)
 
-    click(page.get_by_role("button", name="조례 기준 확인하기"))
+    click(page.get_by_role("button", name="조례 기준으로 확인"))
     expect(page.get_by_label("주소")).to_have_value("서울 종로구 청운동 1", timeout=WAIT)  # 앞에서 넣은 주소가 그대로 있다
 
     sheet = open_s1(page)  # 저장된 이전 작업: 행을 누르면 그 결과(G2-5)로
     expect(sheet.locator(".row")).to_have_count(1, timeout=WAIT)
     sheet.locator(".row .main").click()
     expect(page.get_by_role("heading", name="저장한 확인 결과")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_text("결과: 해당 가능")).to_be_visible()
+    expect(page.locator(".st-badge", has_text="해당 가능")).to_be_visible()
 
 
 def test_guest_has_no_saved_works(app_server, page: Page):

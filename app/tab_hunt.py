@@ -1,4 +1,4 @@
-"""공고 검색 결과 한 줄(cand_row)과 검색 출처 연결 상태(diagnostics). 일반인용 '내 지역 지원 사업 보기'가 쓴다.
+"""공고 검색 결과 한 줄(cand_row)과 검색 출처 연결 상태(diagnostics). 일반인용 '내 지역 지원 사업 찾기'의 「공고 고르기」 카드가 쓴다.
 
 실무용 처음 화면의 웹 공고 검색은 뺐다(2026-12-03, 실무용은 조례 기준 검색 / 공고문 업로드만).
 """
@@ -30,7 +30,7 @@ SIDO_SCOPE = ":gray-badge[시·도 단위]"
 
 def cand_row(c: nh.Candidate, value: bool, key: str, today: date, recommended: bool = False) -> bool:
     """검색 결과 한 건: 체크 · 제목(원문 링크) · 구분·출처·날짜 · 요약. 체크했으면 True. recommended면 '추천' 표시."""
-    with st.container(border=True):
+    with st.container(key=f"cand-{key}"):  # 카드 안 목록: 테두리 상자 대신 구분선(ui.css)
         left, right = st.columns([1, 24])
         on = left.checkbox(f"고르기: {c.title}", value=value, key=key, label_visibility="collapsed")
         when = c.date or (f"{c.year}년" if c.year else "날짜 모름")

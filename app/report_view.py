@@ -1,6 +1,6 @@
-"""상급자 보고서(단계 밖 별도 보기). 위 '상급자 보고서' 버튼으로 열고 '← 돌아가기'로 닫는다.
+"""보고서 만들기(단계 밖 별도 보기, 카드 하나). 단계 막대 오른쪽 '보고서 만들기'로 열고 '작업 화면으로'로 닫는다.
 
-- 자료: ③ 안내문에서 고른 대상(report_basis)이 있으면 그것, 없으면 ② 조회·판정 결과만.
+- 자료: 3 안내문에서 고른 대상(report_basis)이 있으면 그것, 없으면 2 후보 건물의 조회 결과만.
 - 틀 없이 기본 보고서: core.report.build(LLM 없음).
 - 보고서 틀로 만들기: 틀 올리기(DOCX·PDF·HWP·HWPX) → 구조 미리보기 → 방향 서술 → AI 작성(고지) → 고치기 → Word.
   Word 파일은 render_docx(순수)로 만든다. 회원은 틀(구조)을 계정에 저장한다(templates, kind='report').
@@ -11,7 +11,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import account, llm_notice, tab_region
+from app import account, llm_notice, tab_region, ui
 from app.state import Ctx
 from core import doc_parse, report, targets
 from core.llm import factory
@@ -22,7 +22,7 @@ def basis(ctx: Ctx) -> tuple[report.ReportInput | None, str]:
     """보고서 자료와 그 출처 설명."""
     kept = st.session_state.get("report_basis")
     if kept and kept[0] == ctx.sigungu_cd:
-        return kept[1], "③ 안내문 단계에서 고른 발송 대상 기준"
+        return kept[1], "3 안내문 단계에서 고른 발송 대상 기준"
     res, view = tab_region.current_view(ctx)
     if res is None or res.df.empty:
         return None, ""
@@ -31,11 +31,11 @@ def basis(ctx: Ctx) -> tuple[report.ReportInput | None, str]:
     data = report.ReportInput(
         region=f"{ctx.region_label} {dongs}".strip(), eval_date=ctx.eval_date, all_df=res.df,
         filtered=int(res.df["status"].isin(targets.SENDABLE).sum()), chosen=res.df.iloc[:0],
-        by_method={}, filters=["발송 대상을 아직 고르지 않았습니다(③ 안내문 단계)"], templates={},
+        by_method={}, filters=["발송 대상을 아직 고르지 않았습니다(3 안내문 단계)"], templates={},
         notice=ctx.notice, ordinance=ctx.ordinance, notice_edited=ctx.notice_edited, test_mode=ctx.test_mode,
         dong_names=ctx.bjdong_names, include_list=False,
     )
-    return data, "② 조회·판정 결과 기준(발송 대상 미선정)"
+    return data, "건축물대장 조회 결과 전체(안내문 대상은 아직 고르지 않음)"
 
 
 def _basic(ctx: Ctx, data: report.ReportInput) -> None:
@@ -156,17 +156,17 @@ def _from_template(ctx: Ctx, data: report.ReportInput) -> None:
 
 def render(ctx: Ctx) -> None:
     ss = st.session_state
-    if st.button("← 돌아가기", key="report-back"):
+    if st.button("작업 화면으로", key="report-back", type="tertiary", icon=":material/arrow_back:"):
         ss["screen"] = ss.get("report_from", "region")
         st.rerun()
-    st.subheader("상급자 보고서")
-    data, source = basis(ctx)
-    if data is None:
-        st.info("먼저 '2 후보 목록·지도' 단계에서 '조회·판정'을 하세요.")
-        return
-    st.caption(f"자료: {source} · 보고서는 Word(.docx)로만 만듭니다.")
-    basic, tpl = st.tabs(["틀 없이 기본 보고서", "보고서 틀로 만들기"])
-    with basic:
-        _basic(ctx, data)
-    with tpl:
-        _from_template(ctx, data)
+    with ui.card("report", "보고서 만들기"):
+        data, source = basis(ctx)
+        if data is None:
+            st.info("먼저 '2 후보 건물' 단계에서 건축물대장을 조회하세요.")
+            return
+        st.caption(f"자료: {source}. 보고서는 Word(.docx)로만 만듭니다.")
+        basic, tpl = st.tabs(["틀 없이 기본 보고서", "보고서 틀로 만들기"])
+        with basic:
+            _basic(ctx, data)
+        with tpl:
+            _from_template(ctx, data)

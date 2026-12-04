@@ -1,6 +1,6 @@
-"""2단계 '후보 목록·지도'의 지도 부분(candidates_view가 부른다).
+"""2단계 '후보 건물'의 지도 부분(candidates_view가 부른다).
 
-Level 1  시군구 경계 + 법정동 폴리곤(조회·판정한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
+Level 1  시군구 경계 + 법정동 폴리곤(조회한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
 Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
 
@@ -65,7 +65,7 @@ def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
-    """[지도 좌표 불러오기] → 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'. 표는 아래 후보 목록 하나(tab_region.result_list)."""
+    """[지도에 건물 표시] → 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'. 표는 아래 후보 목록 하나(tab_region.result_list)."""
     _init()
     sgg = ctx.sigungu_cd
     show = [s for s in st.session_state.get("status-filter", STATUS_ORDER[:3]) if s in PRIORITY]  # 후보 표의 상태 필터를 같이 쓴다
@@ -111,7 +111,7 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                 if st.session_state.get("naver_auth_failed"):
                     st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
                 ev = render_leaflet(**kw)
-            st.caption("경계: 브이월드(국토교통부) · 좌표는 이 세션에만 둡니다.")
+            st.caption("경계는 브이월드(국토교통부) 자료이고, 좌표는 이 세션에만 둡니다.")
     if ev.pick:
         # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
         st.session_state["map_pick"] = ev.pick
@@ -131,11 +131,11 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
 
     if parcels.empty:
         if res is None or res.df.empty:
-            st.info("'조회·판정'을 누르거나, 지도에서 읍·면·동 경계를 눌러 조회하세요.")
+            st.info("'건축물대장 조회'를 누르거나 지도에서 읍·면·동 경계를 눌러 조회하세요.")
         return
     missing = parcels[parcels["geo_status"] == "좌표 없음"]
     if not missing.empty:
-        with st.expander(f"좌표 없음 {len(missing)}건 (표에는 있고 지도에는 없음)"):
+        with st.expander(f"지도에 없는 건물 {len(missing)}건(위치를 찾지 못함)"):
             st.dataframe(result_table(missing)[["지번주소", "도로명주소", "상태", "대장PK"]], hide_index=True)
 
 
@@ -143,13 +143,17 @@ PROVIDER_NAME = {"naver": "네이버", "vworld": "브이월드", "none": "지오
 
 
 def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
-    """좌표는 이 버튼을 눌러야 받는다(조회·판정만으로는 지오코딩하지 않음)."""
+    """좌표는 이 버튼을 눌러야 받는다(건축물대장 조회만으로는 지오코딩하지 않음)."""
     pending = geocode.pending_parcels(res.df, st.session_state["geo"], tuple(show))
     if not pending:
         st.caption(st.session_state.get("geo_msg", {}).get(sgg) or "표시할 건물의 좌표를 모두 받았습니다.")
         return
-    prov = PROVIDER_NAME[geocode.provider()]
-    if not st.button(f"지도 좌표 불러오기 (필지 {len(pending)}곳 · {prov} 약 {len(pending)}회)", type="primary"):
+    prov = geocode.provider()
+    row = st.container(horizontal=True, vertical_alignment="center")
+    clicked = row.button("지도에 건물 표시", icon=":material/location_on:")
+    row.caption(f"필지 {len(pending)}곳의 위치를 {PROVIDER_NAME[prov]}에서 받습니다(약 {len(pending)}회 호출)." if prov != "none"
+                else "지오코딩 키가 없어 건물 위치를 받을 수 없습니다.")
+    if not clicked:
         return
     bar = st.progress(0.0, "좌표 조회 중")
     try:
@@ -185,11 +189,11 @@ def _building_panel(rows: pd.DataFrame, pick: str) -> None:
         if st.button("안내문 대상에서 빼기"):
             pins.discard(pk)
             st.rerun()
-    elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 추가", type="primary"):
+    elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 넣기"):
         pins.add(pk)
         st.rerun()
     if pins:
-        st.caption(f"지도에서 고른 안내문 대상 {len(pins)}건 (위 '3 안내문' 단계에서 씀)")
+        st.caption(f"지도에서 고른 안내문 대상은 {len(pins)}건이며 '3 안내문' 단계에서 씁니다.")
 
 def tiles() -> tuple[str, str | None]:
     """배경지도: VWORLD_MAP_KEY(브이월드 2D 지도, 도메인 제한 키)가 있으면 브이월드, 없으면 OpenStreetMap."""
@@ -263,9 +267,9 @@ def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
     st.markdown(f"**선택한 법정동**: {names}")
     todo = [b for b, _ in dongs if b not in queried]
     if not todo:
-        st.caption("조회·판정 완료")
+        st.caption("이 동은 건축물대장을 조회했습니다.")
         return
-    if st.button(f"이 동 조회·판정 (읍·면·동 {len(todo)}곳)", key=f"map-run-{emd_cd}"):
+    if st.button(f"이 동 건축물대장 조회 ({len(todo)}곳)", key=f"map-run-{emd_cd}"):
         bar = st.progress(0.0, "대장 조회")
         r = run_region(
             sgg, todo, ctx.notice, ctx.ordinance, ctx.eval_date, st.session_state["raw"],

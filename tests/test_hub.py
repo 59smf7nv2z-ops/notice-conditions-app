@@ -50,11 +50,11 @@ def test_member_template_opens_letters_screen(fakes, member):  # noqa: F811
     at.button(key=f"sv-tload-{tid}").click().run()
     ss = at.session_state
     assert not at.exception and (ss["shared.mode"], ss["stage"], ss["screen"]) == ("work", "work", "letters")
-    assert any("지역(구·군)을 고르세요" in i.value for i in at.info)  # 지역을 아직 안 골랐으면 처음 화면으로 안내
+    assert any("시·군·구를 고르세요" in i.value for i in at.info)  # 지역을 아직 안 골랐으면 처음 화면으로 안내
 
 
 def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  # noqa: F811
-    """경로 1: 지번 입력 → 필지 대장(테스트 대장) → 법정·조례 기준 결과 → '이 지역 지원 사업 바로 보기'(지역·주소 넘김)."""
+    """경로 1: 지번 입력 → 필지 대장(테스트 대장) → 법정·조례 기준 결과(상태 배지) → '이 지역 지원 사업 찾기'(지역·주소 넘김)."""
     from core import building_api
     from tests.test_general_core import _ledger, _row
 
@@ -67,7 +67,8 @@ def test_my_building_checks_one_lot_then_goes_to_support(fakes, monkeypatch):  #
     at.text_input(key="general.check-addr").input("서울 종로구 청운동 12-3").run()
     at.button(key="general.check-go").click().run()
     assert not at.exception and calls == [{"platGbCd": "0", "bun": "0012", "ji": "0003"}]
-    assert any("결과: 해당 가능" in m.value for m in at.markdown) and any("지자체 심사" in i.value for i in at.info)
+    assert any("st-badge" in m.value and "해당 가능" in m.value for m in at.markdown) and any("지자체 심사" in c.value for c in at.caption)  # 심사 안내는 조용한 문단
+    assert at.button(key="g-to-support").proto.type == "primary" and at.button(key="general.check-go").proto.type == "secondary"  # 파랑은 하나
     assert at.session_state["shared.region"] == {"sigungu_cd": "11110"}
     at.button(key="g-to-support").click().run()
     assert at.session_state["general.step"] == "support" and at.session_state["shared.address"]["bun"] == 12

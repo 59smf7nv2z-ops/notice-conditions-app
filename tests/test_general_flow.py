@@ -1,4 +1,4 @@
-"""일반인용 경로 2 '내 지역 지원 사업 보기'(app/general/support.py): 결과 있음·없음, 공고 기준 예비 확인, 저장 후 불러오기."""
+"""일반인용 경로 2 '내 지역 지원 사업 찾기'(app/general/support.py): 결과 있음·없음, 공고 기준 예비 확인, 저장 후 불러오기."""
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -62,18 +62,30 @@ def test_found_notice_then_address_gives_notice_based_check(found):
     _search_and_extract(at)
     assert found == [CAND.url]
     assert any("2026 종로구" in m.value for m in at.markdown) and any("건축과 02-000-0000" in m.value for m in at.markdown)
-    assert any(e.label == "고급 옵션: 조건 수정" for e in at.expander)
+    assert any(e.label == "조건 직접 고치기" for e in at.expander)
     at.text_input(key="general.support_check-addr").input("종로구 청운동 12-3").run()
     at.button(key="general.support_check-go").click().run()
     res = at.session_state["general.support_check"]
     assert res.basis == "notice" and res.label == "해당 가능" and res.basis_name.startswith("공고 · 2026 종로구")
     assert any("로그인하면 이 결과를 저장" in c.value for c in at.caption)  # 게스트는 저장 없음
 
-    at.number_input[0].set_value(50)  # 고급 옵션: 경과연수 50년으로 고치면 다시 확인해야 한다
-    next(b for b in at.button if b.label == "이 조건으로 확인").click().run()
+    at.number_input[0].set_value(50)  # 조건 직접 고치기: 경과연수 50년으로 고치면 다시 확인해야 한다
+    next(b for b in at.button if b.label == "고친 조건으로 확인").click().run()
     assert at.session_state["general.notice"]["notice"].min_years == 50 and "general.support_check" not in at.session_state
     at.button(key="general.support_check-go").click().run()
     assert at.session_state["general.support_check"].label == "해당 없음"
+
+
+def test_support_cards_fold_as_steps_finish(found):
+    """G2 단계 카드: 검색하면 「지역」이 요약 한 줄로 접히고, 조건을 뽑으면 「공고 고르기」도 접힌다. [바꾸기]로 다시 연다."""
+    at = support(GUEST)
+    assert at.button(key="step-1-cur") and at.button(key="g-search").proto.type == "primary"
+    _search_and_extract(at)
+    sums = [m.value for m in at.markdown if "card-sum" in m.value]
+    assert any("종로구" in v for v in sums) and any("고른 글 1건" in v for v in sums)
+    assert not any(s.key == "g-sgg" for s in at.selectbox) and at.button(key="step-3-cur")  # 공고 조건까지, 주소는 아직
+    at.button(key="card-g2region-edit").click().run()
+    assert at.selectbox(key="g-sgg").value == "11110" and at.button(key="step-1-cur")
 
 
 def test_no_result_offers_retry_region_and_ordinance(fakes):  # noqa: F811
@@ -98,7 +110,7 @@ def test_member_saves_and_loads_from_saved_works(found, member):  # noqa: F811
     at.button(key=f"sv-gload-{w.id}").click().run()
     assert not at.exception and at.session_state["shared.mode"] == "general" and at.session_state["general.step"] == "result"
     assert any("저장한 확인 결과" in h.value for h in at.subheader)
-    assert any("결과: 해당 가능" in m.value for m in at.markdown) and any("건축과 02-000-0000" in m.value for m in at.markdown)
+    assert any("st-badge" in m.value and "해당 가능" in m.value for m in at.markdown) and any("건축과 02-000-0000" in m.value for m in at.markdown)
 
 
 def test_region_and_address_survive_mode_switch(fakes):  # noqa: F811
@@ -122,7 +134,7 @@ def test_region_and_address_survive_mode_switch(fakes):  # noqa: F811
 
 
 def test_building_result_jumps_to_region_search_results(fakes, monkeypatch):  # noqa: F811
-    """G1-2 '이 지역 지원 사업 바로 보기' → 지역을 이어 받아 바로 검색 결과(G2-2). 같은 지역은 다시 찾지 않는다."""
+    """G1-2 '이 지역 지원 사업 찾기' → 지역을 이어 받아 바로 검색 결과(G2-2). 같은 지역은 다시 찾지 않는다."""
     calls = []
     monkeypatch.setattr(nh, "hunt", lambda *a, **k: calls.append(a[0]) or nh.HuntResult("search", candidates=[CAND], message="검색 후보 1건."))
     at = AppTest.from_file(APP, default_timeout=60)
@@ -133,7 +145,8 @@ def test_building_result_jumps_to_region_search_results(fakes, monkeypatch):  # 
     at.text_input(key="general.check-addr").input("종로구 청운동 1").run()
     at.button(key="general.check-go").click().run()
     at.button(key="g-to-support").click().run()
-    assert not at.exception and calls == ["11110"] and at.selectbox(key="g-sgg").value == "11110"
+    assert not at.exception and calls == ["11110"] and at.session_state["g-sgg"] == "11110"
+    assert any("card-sum" in m.value and "종로구" in m.value for m in at.markdown)  # 찾은 「지역」 카드는 요약으로 접힌다
     assert any(c.key.startswith("g-cand-11110") for c in at.checkbox)
     at.run()
     assert calls == ["11110"] and "general.autosearch" not in at.session_state
@@ -159,9 +172,9 @@ def test_search_results_are_a_checkable_list(fakes, monkeypatch):  # noqa: F811
     captions = " ".join(c.value for c in at.caption)
     assert all(s in captions for s in nh.SOURCES) and "보조금24" not in captions
     assert next(c for c in at.checkbox if "종로구 노후 건축물" in c.label).value is True
-    assert any(b.label.startswith("고른 글 1건에서 조건 확인하기") for b in at.button)
+    assert any(b.label == "고른 글 1건으로 조건 확인" for b in at.button)
     next(c for c in at.checkbox if "[2026]" in c.label).check().run()
-    assert any(b.label.startswith("고른 글 2건에서 조건 확인하기") for b in at.button)
+    assert any(b.label == "고른 글 2건으로 조건 확인" for b in at.button)
 
 
 def test_reviewed_notice_shows_its_conditions(fakes, monkeypatch):  # noqa: F811

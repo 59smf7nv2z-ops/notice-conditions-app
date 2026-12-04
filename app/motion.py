@@ -14,9 +14,10 @@ from pathlib import Path
 
 import streamlit as st
 
-ORDER = {"home": 0, "work": 1, "region": 1, "map": 2, "letters": 3, "report": 4}  # 앞뒤 방향을 정하는 순서
+ORDER = {"home": 0, "work": 1, "region": 1, "map": 2, "letters": 3, "report": 4,
+         "my_building": 1, "support": 2, "result": 3}  # 앞뒤 방향을 정하는 순서(아래 줄: 일반인용 화면)
 STEP_OF = {"home": 1, "region": 2, "map": 2, "letters": 3, "report": 0}  # 보고서는 단계 밖(강조 없음)
-STEPS = ("지역·공고 조건", "후보 목록·지도", "안내문")
+STEPS = ("조회 범위", "후보 건물", "안내문")
 _KEY = "_motion"  # {scope: {"view", "dir", "n"}}
 
 _DIR = Path(__file__).resolve().parent

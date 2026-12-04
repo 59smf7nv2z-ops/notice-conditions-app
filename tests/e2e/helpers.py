@@ -66,7 +66,7 @@ def route(page: Page, card: str) -> None:
 def open_work(page: Page) -> None:
     """허브에서 실무용 → '소규모 노후 건축물 검색'."""
     route(page, "소규모 노후 건축물 검색")
-    expect(page.get_by_role("button", name="1 지역·공고 조건")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("button", name="1 조회 범위")).to_be_visible(timeout=WAIT)
 
 
 def open_s1(page: Page) -> Locator:
@@ -80,9 +80,9 @@ def open_s1(page: Page) -> Locator:
 
 
 def manage(page: Page) -> None:
-    """S1 맨 아래 '전체 관리'(저장된 작업 화면: 조건 편집·파일 내려받기)."""
+    """S1 맨 아래 '전체 관리'(저장한 공고·목록·틀: 조건 편집·파일 내려받기)."""
     open_s1(page).locator(".s1-manage").click(timeout=WAIT)
-    expect(page.get_by_role("heading", name="저장된 작업")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_role("heading", name="전체 관리")).to_be_visible(timeout=WAIT)
 
 
 def signup(page: Page, url: str, login_id: str, pw: str = "pw123456") -> None:
@@ -148,14 +148,14 @@ def pick_region(page: Page, sido: str, gu: str) -> None:
 
 
 def general_search(page: Page, sido: str, sgg: str) -> None:
-    """위쪽 전환 → 일반인용 '내 지역 지원 사업 보기' → 시·도/시·군·구 → 지원 사업 찾기(웹 공고 검색은 여기에만 있다)."""
+    """위쪽 전환 → 일반인용 '내 지역 지원 사업 찾기' → 시·도/시·군·구 → 지원 사업 찾기(웹 공고 검색은 여기에만 있다)."""
     route(page, "내 지역 지원 사업 찾기")
     for label, name in (("시·도", sido), ("시·군·구", sgg)):
         page.get_by_role("combobox", name=label).click(timeout=WAIT)
         page.keyboard.type(name)
         page.keyboard.press("Enter")
         settle(page)
-    click(page.get_by_role("button", name="지원 사업 찾기"))
+    click(page.get_by_role("button", name="지원 사업 찾기", exact=True))
 
 
 def seed_ledger(sgg: str, bjdong: str, items: list[dict]) -> None:
@@ -187,15 +187,15 @@ def pick_dong(page: Page, name: str) -> None:
 
 
 def run_judgement(page: Page) -> None:
-    """처음 화면(조례 기준)에서 후보 건물 찾기 → 조회·판정(저장된 대장이라 API 0회)."""
-    page.get_by_role("button", name="③ 후보 건물 찾기 →").click(timeout=WAIT)
-    page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
+    """처음 화면(조례 기준)에서 후보 건물 찾기 → 건축물대장 조회(저장된 대장이라 API 0회)."""
+    page.get_by_role("button", name="후보 건물 찾기").click(timeout=WAIT)
+    page.get_by_role("button", name="건축물대장 조회", exact=True).click(timeout=WAIT)
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)
     settle(page)
 
 
 def to_candidates(page: Page, app_server, monkeypatch) -> None:
-    """종로구 청운동(가짜 대장 4건)을 조회·판정한 '2 후보 목록·지도'까지."""
+    """종로구 청운동(가짜 대장 4건)을 건축물대장을 조회한 '2 후보 건물'까지."""
     from tests.test_app_smoke import fake_items
 
     url, data = app_server

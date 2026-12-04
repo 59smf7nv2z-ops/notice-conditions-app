@@ -1,7 +1,7 @@
 """Phase 5 전 구간 흐름(실제 브라우저, 지시서 Phase 5).
 
-회원가입·동의 → 로그인(관할 없음) → 게스트 카운터 → 지역 휠·같은 이름 지자체 검색 → 조례 폴백 → 후보 목록·지도
-(좌표 불러오기: 실제 네이버 Geocoding BCODE, 네이버 지도·정적 경계) → 안내문 출력(순수 함수와 같음) → 상급자 보고서(HWPX·HWP → Word)
+회원가입·동의 → 로그인(관할 없음) → 게스트 카운터 → 지역 휠·같은 이름 지자체 검색 → 조례 폴백 → 후보 건물
+(좌표 불러오기: 실제 네이버 Geocoding BCODE, 네이버 지도·정적 경계) → 안내문 출력(순수 함수와 같음) → 보고서 만들기(HWPX·HWP → Word)
 → 단계 왕복.
 
 - 서버: E2E_PORT(8765, NCP 등록 주소), 모듈 범위. 페이지 하나를 단계들이 같이 쓴다. 앞 단계가 실패하면 뒤 단계는 건너뛴다.
@@ -75,7 +75,7 @@ def test_j2_guest_counter(journey_server, browser):
         page = ctx.new_page()
         start_guest(page, url)
         general_search(page, "세종특별자치시", "세종특별자치시")  # 실제 공고 검색 1회(일반인용 경로 2)
-        expect(page.get_by_role("button", name="다시 검색").first).to_be_visible(timeout=WAIT)
+        expect(page.locator(".card-sum", has_text="세종").first).to_be_visible(timeout=WAIT)  # 찾고 나면 「지역」 카드가 요약으로 접힌다
         page.wait_for_timeout(1000)
     finally:
         ctx.close()
@@ -113,7 +113,7 @@ def test_j5_candidates_and_map(journey_page: Page):
     page = journey_page
     if not (dotenv_values(ROOT / ".env").get("NAVER_MAP_KEY_ID") and dotenv_values(ROOT / ".env").get("NAVER_MAP_KEY_SECRET")):
         pytest.skip("네이버 지도·지오코딩 키 없음(.env)")  # 테스트 프로세스는 키를 비워 두므로 .env를 직접 본다(서버는 .env를 읽는다)
-    click(page.get_by_role("button", name=re.compile("지도 좌표 불러오기")))
+    click(page.get_by_role("button", name=re.compile("지도에 건물 표시")))
     expect(page.get_by_text(re.compile(r"좌표 조회 네이버 \d+회"))).to_be_visible(timeout=WAIT)
     found = int(re.search(r"좌표 (\d+)개", page.get_by_text(re.compile("좌표 조회 네이버")).inner_text()).group(1))
     assert found >= 1
@@ -168,7 +168,7 @@ def _report_from(page: Page, tmp_path: Path, name: str, data: bytes) -> doc_pars
 
 def test_j7_report_hwpx(journey_page: Page, tmp_path):
     page = journey_page
-    click(page.get_by_role("button", name="상급자 보고서"))
+    click(page.get_by_role("button", name="보고서 만들기"))
     click(page.get_by_role("tab", name="보고서 틀로 만들기"))
     got = _report_from(page, tmp_path, "보고틀.hwpx", hwpx_bytes())
     expect(page.get_by_text("표 1개(2×3)", exact=False)).to_be_visible()
@@ -190,10 +190,10 @@ def test_j7b_report_hwp(journey_page: Page, tmp_path):
 
 def test_j8_step_roundtrip_keeps_state(journey_page: Page):
     page = journey_page
-    click(page.get_by_role("button", name="← 돌아가기"))
-    step(page, "1 지역·공고 조건")
-    step(page, "2 후보 목록·지도")
+    click(page.get_by_role("button", name="작업 화면으로"))
+    step(page, "1 조회 범위")
+    step(page, "2 후보 건물")
     expect(page.get_by_text("총 건물 수")).to_be_visible(timeout=WAIT)
-    expect(page.get_by_role("button", name=re.compile("지도 좌표 불러오기"))).to_have_count(0)  # 받은 좌표가 남아 있다
+    expect(page.get_by_role("button", name=re.compile("지도에 건물 표시"))).to_have_count(0)  # 받은 좌표가 남아 있다
     step(page, "3 안내문")
     expect(page.get_by_role("button", name=re.compile("문자용 CSV"))).to_be_visible(timeout=WAIT)

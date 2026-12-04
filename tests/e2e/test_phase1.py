@@ -27,7 +27,7 @@ def test_guest_counter_recorded(app_server, page: Page, monkeypatch):
     url, data = app_server
     start_guest(page, url)
     general_search(page, "세종특별자치시", "세종특별자치시")
-    expect(page.get_by_role("button", name="다시 검색").first).to_be_visible(timeout=WAIT)
+    expect(page.locator(".card-sum", has_text="세종").first).to_be_visible(timeout=WAIT)  # 찾고 나면 「지역」 카드가 요약으로 접힌다
     page.wait_for_timeout(1000)
     with sqlite3.connect(data / "app.db") as conn:
         guests = conn.execute("SELECT guest_id, ip_hash FROM guests").fetchall()
@@ -51,8 +51,8 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     page.keyboard.type("청운동")
     page.keyboard.press("Enter")
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="③ 후보 건물 찾기 →").click(timeout=WAIT)
-    page.get_by_role("button", name="조회·판정").click(timeout=WAIT)
+    page.get_by_role("button", name="후보 건물 찾기").click(timeout=WAIT)
+    page.get_by_role("button", name="건축물대장 조회", exact=True).click(timeout=WAIT)
     expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)  # 저장된 대장 → API 0회
 
     step(page, "3 안내문")
@@ -62,10 +62,10 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     expect(page.get_by_text("선택 1건").first).to_be_visible(timeout=WAIT)
 
     # 단계 버튼은 화면이 다 바뀐 뒤 누른다(다시 그리는 중에 누른 클릭은 사라진 옛 버튼에 간다)
-    step(page, "1 지역·공고 조건")
+    step(page, "1 조회 범위")
     expect(page.get_by_role("heading", name="소규모 노후 건축물 검색")).to_be_visible(timeout=WAIT)
-    step(page, "2 후보 목록·지도")
-    expect(page.get_by_role("button", name="조회·판정")).to_be_visible(timeout=WAIT)
+    step(page, "2 후보 건물")
+    expect(page.get_by_text("총 건물 수")).to_be_visible(timeout=WAIT)  # 조회 범위 카드는 접혀 있고 결과가 남아 있다
     step(page, "3 안내문")
     expect(page.get_by_label("번호로 고르기")).to_have_value("2", timeout=WAIT)
     expect(page.get_by_text("선택 1건").first).to_be_visible()

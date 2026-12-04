@@ -1,4 +1,4 @@
-"""2단계 '후보 목록·지도' 한 화면: 화면 나누기 없음, 좌표는 버튼으로만, 표 행 → 지도 이동, 조건별 비교 표."""
+"""2단계 '후보 건물' 한 화면: 화면 나누기 없음, 좌표는 버튼으로만, 표 행 → 지도 이동, 조건별 비교 표."""
 
 import pandas as pd
 
@@ -11,9 +11,9 @@ def test_single_screen_no_section_switch(fakes):  # noqa: F811
     at = run_query(open_work())
     assert not at.segmented_control  # '지역 일괄 대조 | 지도' 나누기 없음
     assert any("핀을 누르면 건물 상세가" in c.value for c in at.caption)  # 오른쪽 '선택한 건물' 안내
-    assert any("경계: 브이월드" in c.value for c in at.caption)  # 지도 자리
+    assert any("경계는 브이월드" in c.value for c in at.caption)  # 지도 자리
     assert at.get("data_editor")  # 후보 표(대조표, 맨 앞에 지도 표시 체크)
-    assert any(b.label.startswith("지도 좌표 불러오기") for b in at.button)
+    assert any(b.label == "지도에 건물 표시" for b in at.button)
 
 
 def test_geocode_only_on_button(fakes, monkeypatch):  # noqa: F811
@@ -26,9 +26,9 @@ def test_geocode_only_on_button(fakes, monkeypatch):  # noqa: F811
     monkeypatch.setattr(geocode, "provider", lambda: "vworld")
     monkeypatch.setattr(geocode, "geocode_buildings", fake_geo)
     at = run_query(open_work())
-    assert calls == []  # 조회·판정만으로는 좌표를 받지 않는다
-    btn = next(b for b in at.button if b.label.startswith("지도 좌표 불러오기"))
-    assert "브이월드" in btn.label
+    assert calls == []  # 건축물대장 조회만으로는 좌표를 받지 않는다
+    btn = next(b for b in at.button if b.label == "지도에 건물 표시")
+    assert any("브이월드에서 받습니다" in c.value for c in at.caption)  # 어디서 몇 번 부르는지는 버튼 옆 안내로
     btn.click().run()
     assert len(calls) == 1 and not at.exception
 

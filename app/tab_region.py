@@ -1,4 +1,5 @@
-"""2단계 '후보 목록·지도'의 위(조회·판정, 현황)와 아래(필터·후보 표·내보내기). 지도는 map_view, 묶음은 candidates_view."""
+"""2단계 '후보 건물': 조회 범위 카드의 조회 버튼(query_controls), 후보 건물 카드의 현황(results_head)·필터·대조표·내보내기(result_list).
+지도는 map_view, 카드 묶음은 candidates_view."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ STATUS_ORDER = ["CANDIDATE", "NEEDS_CHECK", "ORDINANCE_ONLY", "NOT_ELIGIBLE"]
 def banners(ctx: Ctx) -> None:
     n, o = ctx.notice, ctx.ordinance
     if n is None:
-        st.info("공고가 없어 조례 기준으로 판정합니다." if o else "공고와 조례가 없어 법정 기준(사용승인 후 30년 이상)으로만 판정합니다.")
+        st.info("공고가 없어 조례 기준으로 판정합니다." if o else "공고와 조례가 없어 법정 기준(사용승인 후 30년 이상)으로 판정합니다.")
     else:
         badges = []
         if not n.reviewed:
@@ -34,11 +35,11 @@ def banners(ctx: Ctx) -> None:
         st.markdown(f"**공고** {n.program_name or n.notice_id}{link} " + " ".join(badges))
         state, msg = n.period_status(ctx.eval_date)
         if state == "CLOSED":
-            st.warning(f"⚠️ 사업기간 아님 · {msg} 안내문 생성은 막혀 있습니다.")
+            st.warning(f"지금은 사업 기간이 아닙니다. {msg} 안내문은 만들 수 없습니다.")
         elif state == "NOT_STARTED":
-            st.warning(f"⚠️ 사업기간 아님 · {msg}")
+            st.warning(f"지금은 사업 기간이 아닙니다. {msg}")
         elif state == "UNKNOWN":
-            st.warning(f"⚠️ 접수기간 확인 불가 · {msg}")
+            st.warning(f"접수 기간을 확인하지 못했습니다. {msg}")
     if o:
         extra = " · 조례 분류 검토 필요" if o.review_needed else ""
         st.caption(f"조례: {o.ordinance_name} ({o.effective_date}) · 규모 기준 {SCALE_RULE_LABEL.get(o.scale_rule_type, o.scale_rule_type)}{extra}"
@@ -138,18 +139,20 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return _run(ctx, view, fetch=False), view
 
 
-def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
-    """조회·판정 버튼과 현황(건수). 보여 줄 판정 결과와 그 동 목록을 돌려준다."""
-    banners(ctx)
-    if not ctx.bjdong_cds:
-        st.info("위 조회 조건에서 읍·면·동을 하나 이상 고르세요.")
-        return None, []
+EDIT = "w3-edit"  # 조회 범위 카드를 다시 연 상태(결과가 있어도 범위를 바꾸는 중)
+RUN = "w3-run"  # 마지막 조회 결과 안내(카드를 접으려 다시 실행한 뒤에 보여 준다)
 
+
+def query_controls(ctx: Ctx) -> None:
+    """조회 범위 카드 안: 건축물대장 조회 버튼(·새로 조회). 조회가 끝나면 안내를 남기고 카드를 접어 다시 그린다."""
+    if not ctx.bjdong_cds:
+        st.info("읍·면·동을 하나 이상 고르세요.")
+        return
     try:
         building_api.api_key()
     except building_api.BuildingApiAuthError as e:
         st.error(str(e))
-        return None, []
+        return
 
     queried: set = st.session_state["queried"].setdefault(ctx.sigungu_cd, set())
     new = [b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) not in st.session_state["raw"]]
@@ -161,56 +164,64 @@ def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
         est = st.session_state["estimate"].get(key)
         if est is None:
             if st.button(f"조회 전 건물 수 확인 (읍·면·동 {len(new)}곳)"):
-                with st.spinner("읍·면·동별 건물 수 확인 중"):
+                with st.spinner("읍·면·동별 건물 수를 세는 중"):
                     st.session_state["estimate"][key] = building_api.estimate_calls(ctx.sigungu_cd, new)
                 st.rerun()
             ready = False
         else:
-            st.warning(f"읍·면·동 {len(new)}곳 · 건물 약 {est['buildings']:,}건 · 건축물대장 조회 약 {est['calls']:,}회(하루 허용량에서 차감)")
+            st.warning(f"읍·면·동 {len(new)}곳, 건물 약 {est['buildings']:,}건입니다. 건축물대장을 약 {est['calls']:,}회 조회하며 하루 허용량에서 빠집니다.")
             ready = st.checkbox("확인했습니다. 조회를 진행합니다.")
 
     saved = sorted(v for v in stored.values() if v)
     if saved:
         st.caption(f"저장된 대장 {len(saved)}개 동은 API를 부르지 않고 씁니다(가장 오래된 조회 {saved[0][:10]}). "
-                   "최신 대장이 필요하면 '대장 다시 조회'를 누르세요.")
-    c1, c2 = st.columns([1, 1])
-    run = c1.button("조회·판정", type="primary", disabled=not ready)
-    refresh = c2.button("대장 다시 조회(API)", key="region-refresh", disabled=not saved, help="저장된 대장을 버리지 않고 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
+                   "최신 대장이 필요하면 '새로 조회'를 누르세요.")
+    row = st.container(horizontal=True)
+    run = row.button("건축물대장 조회", type="primary", disabled=not ready)
+    refresh = row.button("새로 조회", key="region-refresh", disabled=not saved, help="저장된 대장을 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
+    if not (run or refresh):
+        if not queried:
+            st.caption("건축물대장을 조회하고 판정까지 한 번에 합니다.")
+        return
     if refresh:  # 고른 동을 새로 받는다: 세션의 대장·판정 결과를 비운다
         for b in ctx.bjdong_cds:
             st.session_state["raw"].pop((ctx.sigungu_cd, b), None)
         for k in [k for k in st.session_state["results"] if k[:2] in {(ctx.sigungu_cd, b) for b in ctx.bjdong_cds}]:
             st.session_state["results"].pop(k)
-    if run or refresh:
-        try:
-            usage.guard("building_api")
-            res = _run(ctx, ctx.bjdong_cds, fetch=True, refresh=refresh)
-        except (building_api.BuildingApiAuthError, usage.LimitExceeded) as e:
-            st.error(str(e))
-            return None, []
-        queried.update(b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) in st.session_state["raw"])
-        st.session_state["failed"].setdefault(ctx.sigungu_cd, {}).update(res.failed_dongs)
-        for b in queried:
-            st.session_state["failed"][ctx.sigungu_cd].pop(b, None)
-        if res.quota_stopped:
-            st.error("건축물대장 하루 조회 허용량을 넘어 조회를 멈췄습니다. 받은 동까지만 판정했으니, 나머지 동은 다음 날 다시 조회하세요.")
-        elif res.failed_dongs:
-            st.error(
-                "조회하지 못한 동: "
-                + ", ".join(ctx.bjdong_names.get(b, b) for b in res.failed_dongs)
-                + " — 잠시 뒤 다시 ‘조회·판정’을 누르세요(받은 동은 다시 조회하지 않습니다)."
-            )
+    try:
+        usage.guard("building_api")
+        res = _run(ctx, ctx.bjdong_cds, fetch=True, refresh=refresh)
+    except (building_api.BuildingApiAuthError, usage.LimitExceeded) as e:
+        st.error(str(e))
+        return
+    queried.update(b for b in ctx.bjdong_cds if (ctx.sigungu_cd, b) in st.session_state["raw"])
+    st.session_state["failed"].setdefault(ctx.sigungu_cd, {}).update(res.failed_dongs)
+    for b in queried:
+        st.session_state["failed"][ctx.sigungu_cd].pop(b, None)
+    st.session_state[RUN] = {"sgg": ctx.sigungu_cd, "calls": res.api_calls, "quota": res.quota_stopped, "toast": True,
+                             "failed": {ctx.bjdong_names.get(b, b): why for b, why in res.failed_dongs.items()}}
+    st.session_state[EDIT] = False
+    st.rerun()
+
+
+def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
+    """후보 건물 카드 맨 위: 마지막 조회 안내, 조회한 동 범위, 상태별 건수. 보여 줄 판정 결과와 그 동 목록을 돌려준다."""
+    last = st.session_state.get(RUN)
+    if last and last["sgg"] == ctx.sigungu_cd:
+        if last.pop("toast", False):
+            st.toast(f"건축물대장 조회 {last['calls']}회")
+        if last["quota"]:
+            st.error("건축물대장 하루 조회 허용량을 넘어 조회를 멈췄습니다. 받은 동까지만 판정했습니다. 나머지 동은 내일 다시 조회하세요.")
+        elif last["failed"]:
+            st.error(f"조회하지 못한 동이 있습니다: {', '.join(last['failed'])}. 잠시 뒤 다시 '건축물대장 조회'를 누르세요. 받은 동은 다시 조회하지 않습니다.")
             with st.expander("실패 사유"):
-                for b, why in res.failed_dongs.items():
-                    st.caption(f"{ctx.bjdong_names.get(b, b)}: {why}")
-                st.caption("공공데이터포털 건축물대장 서비스가 잠시 응답하지 않을 때가 있습니다. 잠시 뒤 '조회·판정'을 다시 눌러 보세요.")
-        st.toast(f"건축물대장 조회 {res.api_calls}회")
-
+                for name, why in last["failed"].items():
+                    st.caption(f"{name}: {why}")
+                st.caption("공공데이터포털 건축물대장 서비스가 잠시 응답하지 않을 때가 있습니다.")
+    queried: set = st.session_state["queried"].get(ctx.sigungu_cd, set())
     if not queried:
-        st.caption("‘조회·판정’을 누르면 대장 조회와 판정을 한 번에 합니다.")
         return None, []
-
-    st.checkbox(f"이 시군구에서 조회한 동 모두 보기 ({len(queried)}개 동)", value=True, key="show_all")
+    st.checkbox(f"이 시·군·구에서 조회한 동 모두 보기 ({len(queried)}개 동)", value=True, key="show_all")
     res, view = current_view(ctx)
     if res is None or res.df.empty:
         st.info("판정할 건물이 없습니다.")
@@ -223,7 +234,6 @@ def query_block(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
         c.metric(status_labels(ctx.basis)[code], f"{s[code]:,}")
     if ctx.test_mode:
         st.caption("시험용: 다른 지역 공고를 적용한 결과입니다.")
-
     return res, view
 
 
@@ -273,9 +283,8 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
     b1, b2, cap = st.columns([1, 1, 4], vertical_alignment="center")
     b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
     b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
-    cap.caption(f"지도에 표시 {len(picks & set(pks))}건 · 맨 앞 체크를 누르면 지도에서 그 건물 핀이 커지고, "
-                "마지막으로 체크한 건물로 지도가 옮겨 가 오른쪽에 상세가 나옵니다.")
-    st.markdown("**대조표** (맨 앞 '지도에 표시' 체크로 지도에서 강조할 건물을 고릅니다)")
+    cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 맨 앞 칸을 체크하면 지도에서 그 건물 핀이 커지고, 마지막으로 체크한 건물로 지도가 옮겨 가 상세가 나옵니다.")
+    st.markdown("**대조표**")
     table = _with_map_checks(result_table(df), picks)
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:8]  # 행이 바뀌면(필터·재조회) 체크 위젯을 새로
     edited = st.data_editor(
@@ -293,7 +302,7 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
             focus_row(df, [pks.index(added[-1])])  # 마지막으로 체크한 건물로 지도 이동·상세
         st.rerun()  # 지도는 위에 이미 그려졌으므로, 바뀐 강조·이동을 보이려면 한 번 더 그린다
 
-    with st.expander("분류하지 못한 구조·용도, 조회 실패한 동, 경고"):
+    with st.expander("분류하지 못한 구조·용도와 경고"):
         st.write("분류하지 못한 구조(대장 값: 건수)", dict(res.unmapped_structures) or "없음")
         st.write("분류하지 못한 용도(대장 값: 건수)", dict(res.unmapped_uses) or "없음")
         failed = st.session_state["failed"].get(ctx.sigungu_cd, {})

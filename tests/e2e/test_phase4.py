@@ -1,4 +1,4 @@
-"""Phase 4 실제 브라우저 검증: ③ 안내문 CSV 파일, 상급자 보고서 Word 파일."""
+"""Phase 4 실제 브라우저 검증: ③ 안내문 CSV 파일, 보고서 Word 파일."""
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -30,7 +30,7 @@ def test_report_from_uploaded_docx(app_server, page: Page, monkeypatch, tmp_path
     from tests.test_doc_parse import docx_bytes
 
     to_candidates(page, app_server, monkeypatch)
-    page.get_by_role("button", name="상급자 보고서").click(timeout=WAIT)
+    page.get_by_role("button", name="보고서 만들기").click(timeout=WAIT)
     settle(page)
     page.get_by_role("tab", name="보고서 틀로 만들기").click(timeout=WAIT)
     tpl = tmp_path / "틀.docx"

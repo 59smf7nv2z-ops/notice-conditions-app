@@ -16,10 +16,10 @@ def test_no_single_lookup_anywhere(fakes):
 
 
 def test_work_screen_without_dongs_asks_to_pick(fakes):
-    """지역만 고르고 동은 비운 채 작업 화면에 오면, 동을 고르라는 안내만 있고 조회·판정은 없다."""
+    """지역만 고르고 동은 비운 채 작업 화면에 오면, 동을 고르라는 안내만 있고 건축물대장 조회 버튼은 없다."""
     at = open_work(dongs=[])
     assert any("읍·면·동을 하나 이상 고르세요" in i.value for i in at.info)
-    assert not any(b.label == "조회·판정" for b in at.button)
+    assert not any(b.label == "건축물대장 조회" for b in at.button)
 
 
 def test_apply_region_leaves_dongs_empty():

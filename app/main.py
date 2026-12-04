@@ -3,8 +3,8 @@
 진입·허브 셸(app/entry_shell.py, 늘 맨 위 같은 컴포넌트): 랜딩·인증(C1) → 용도 허브·저장된 이전 작업(C2) → 시작 모달(G0/W0).
 본 작업 화면에서는 같은 셸이 헤더 한 줄로 남는다(제목을 누르면 C2). 그 아래: 일반인용(app/general/) | 실무용 | 전체 관리(app/saved_view.py).
 실무용 처음 화면(app/home.py): 소규모 노후건축물 검색(조례 기준) | 사업 공고문 업로드 → '후보 건물 찾기'.
-실무용 작업 화면: ② 후보 목록·지도(위에 조회 조건 패널, 한 화면) | ③ 안내문 | 상급자 보고서(단계 밖). 좌측 사이드바는 쓰지 않는다.
-지역(구·군)은 처음 화면에서 고르고, 읍·면·동·공고·판정 설정은 ② 위 패널에서 고른다. 공고 분석·조건 검수는 처음 화면에서.
+실무용 작업 화면: 2 후보 건물(조회 범위 카드 + 후보 건물 카드) | 3 안내문 | 보고서 만들기(단계 밖). 좌측 사이드바는 쓰지 않는다.
+지역(구·군)은 처음 화면에서 고르고, 읍·면·동·공고·판정 설정은 2 후보 건물의 조회 범위 카드에서 고른다. 공고 분석·조건 검수는 처음 화면에서.
 
 실행(저장소 루트):  streamlit run app/main.py
 
@@ -30,7 +30,7 @@ from app.general import view as general_view  # noqa: E402
 from core import regions  # noqa: E402
 from core.store import accounts, db, usage  # noqa: E402
 
-SCREENS = ("region", "letters", "report")  # ② 후보 목록·지도(한 화면), ③ 안내문, 상급자 보고서(단계 밖 보기)
+SCREENS = ("region", "letters", "report")  # 2 후보 건물, 3 안내문, 보고서 만들기(단계 밖 보기)
 
 st.set_page_config(page_title="노후건축물 안전점검 대상 선별", layout="wide")
 state.load_secrets_into_env()
@@ -72,32 +72,31 @@ usage.set_subject(f"account:{account.current()['account_id']}" if account.is_mem
 
 def work() -> None:
     heading = st.container()
-    if not region_picker.current().ready:
-        st.info("처음 화면에서 지역(구·군)을 고르세요.")
-        if st.button("← 처음 화면으로"):
-            st.session_state["stage"] = "home"
-            st.rerun()
-        return
     ss = st.session_state
-    ss["visited_work"] = True  # 처음 화면으로 돌아가도 ②·③ 단계로 바로 돌아올 수 있게
+    if not region_picker.current().ready:
+        st.info("먼저 조회 범위에서 시·군·구를 고르세요.")
+        st.button("조회 범위로", type="primary", key="to-home", on_click=lambda: ss.update(stage="home"))
+        return
+    ss["visited_work"] = True  # 처음 화면으로 돌아가도 2·3 단계로 바로 돌아올 수 있게
     if ss.get("screen") not in SCREENS:
         ss["screen"] = "region"
-    motion.step_bar(ss["screen"], nav={
+    section = ss["screen"]
+
+    def report_link() -> None:  # 단계 밖 보기: 단계 막대 오른쪽 끝의 조용한 링크
+        st.button("보고서 만들기", icon=":material/summarize:", key="open-report", type="tertiary",
+                  on_click=lambda: ss.update(report_from=section, screen="report"))
+
+    motion.step_bar(section, nav={
         1: lambda: ss.update(stage="home"),
         2: lambda: ss.update(screen="region"),
         3: lambda: ss.update(screen="letters"),
-    })
-    section = ss["screen"]
-    if section != "report":
-        st.button("상급자 보고서", icon=":material/summarize:", key="open-report",
-                  on_click=lambda: ss.update(report_from=section, screen="report"))
+    }, aside=report_link if section != "report" else None)
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
-        ctx = sidebar.render(show=section == "region")  # 조건 칸은 지역 일괄 대조에만 그린다
+        # 조건 칸은 '후보 건물'의 조회 범위 카드에만 그린다. 다른 화면은 거기서 고른 값을 그대로 쓴다
+        ctx = candidates_view.render() if section == "region" else sidebar.render(show=False)
         with heading:  # 읍·면·동을 고른 뒤의 값으로 위 제목을 채운다
             motion.region_heading(ctx.region_label, ctx.dong_label)
-        if section == "region":
-            candidates_view.render(ctx)
-        elif section == "letters":
+        if section == "letters":
             tab_letters.render(ctx, tab_region.current_view(ctx)[0])
         else:
             report_view.render(ctx)
@@ -120,8 +119,8 @@ elif mode == "work":
         else:
             work()
 
-st.divider()
-st.caption(
-    "조회한 건축물대장과 공고 검색 결과는 앱이 실행되는 컴퓨터(서버)에 저장해, 같은 동·지역을 다시 조회할 때 API를 부르지 않고 씁니다"
-    "('대장 다시 조회'·'다시 검색'으로 새로 받기). 화면의 판정 결과는 새로고침하면 사라지며 다시 로그인해야 합니다."
-)
+with st.expander("데이터 보관 안내", icon=":material/info:"):
+    st.caption(
+        "조회한 건축물대장과 공고 검색 결과는 앱이 실행되는 컴퓨터(서버)에 저장해, 같은 동·지역을 다시 조회할 때 API를 부르지 않고 씁니다. "
+        "새로 받으려면 '새로 조회'(실무용)나 '다시 찾기'(일반인용)를 누르세요. 화면의 판정 결과는 새로고침하면 사라지고, 다시 로그인해야 합니다."
+    )

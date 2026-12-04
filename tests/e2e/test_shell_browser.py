@@ -119,7 +119,7 @@ def test_s1_sheet_opens_and_deletes_in_two_steps(app_server, page: Page, monkeyp
 
 @pytest.mark.parametrize("card, heading", [
     ("내 건물 확인하기", "내 건물 확인하기"),
-    ("내 지역 지원 사업 찾기", "내 지역 지원 사업 보기"),
+    ("내 지역 지원 사업 찾기", "내 지역 지원 사업 찾기"),
     ("소규모 노후 건축물 검색", "소규모 노후 건축물 검색"),
     ("사업 공고 직접 업로드", "사업 공고 직접 업로드"),
 ])

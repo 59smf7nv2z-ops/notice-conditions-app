@@ -1,4 +1,4 @@
-"""조회 조건: 읍·면·동, 공고, 조건 편집기, 판정 설정. ② 후보 목록·지도 화면 위 패널에 둔다(좌측 사이드바는 쓰지 않는다. 다른 화면은 여기서 고른 값을 그대로 쓴다)."""
+"""조회 조건: 읍·면·동, 공고, 조건 편집기, 판정 설정. '2 후보 건물' 화면의 조회 범위 카드 안에 둔다(좌측 사이드바는 쓰지 않는다. 다른 화면은 여기서 고른 값을 그대로 쓴다)."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def render(show: bool) -> Ctx | None:
     reg = region_picker.current()
     if not reg.ready:
         return None
-    panel = st.container(border=True, key="query-panel") if show else None
+    panel = st.container(key="query-panel") if show else None  # 카드 안이라 테두리 없음
     if show:
         dong_col, notice_col = panel.columns(2, gap="large")
         reg = region_picker.render_dongs(dong_col, "work")
@@ -175,7 +175,7 @@ def render(show: bool) -> Ctx | None:
     key = f"notice-{sgg}-{test_mode}"
     if show:
         for b in bad:
-            notice_col.warning(f"공고 파일을 읽지 못해 건너뜁니다 · {b}")
+            notice_col.warning(f"읽지 못한 공고 파일을 건너뜁니다: {b}")
         chosen = wheel_picker.wheel_select(notice_col, "공고", order, format_func=labels.get, key=key, font_size=".9rem")
     else:
         chosen = ss.get(key) if ss.get(key) in order else order[0]

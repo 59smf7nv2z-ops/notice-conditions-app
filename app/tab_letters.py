@@ -1,4 +1,4 @@
-"""③ 안내문: 대상 좁히기 → 발송 방법(문자·이메일) 고르기 → 확인 → CSV 내려받기 → 상급자 보고서."""
+"""3단계 안내문: 카드 「보낼 건물」 → 「보낼 방법」(문자·이메일) → 「문구」 → 「내려받기」(CSV). 보고서는 단계 밖 보기(report_view)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-from app import account, close_on_pick, llm_notice, template_editor
+from app import account, close_on_pick, llm_notice, template_editor, ui
 from app.state import Ctx
 from core.store import saved, usage
 from core import doc_parse, letters, report, targets
@@ -57,8 +57,8 @@ def _priority_card(ctx: Ctx) -> None:
     if n is None or not (n.priority_rules or n.selection_method):
         st.caption("공고에서 뽑은 우선순위 기준이 없습니다. 아래에서 담당자가 조건을 정해 좁히세요.")
         return
-    with st.container(border=True):
-        st.markdown("**공고의 우선순위 기준** (참고용 · 자동으로 거르지 않습니다)")
+    with st.container(key="letter-priority"):
+        st.markdown("**공고의 우선순위 기준** (참고용이며 자동으로 거르지 않습니다)")
         if n.selection_method:
             st.markdown(f"선정방식: {n.selection_method}")
         for rule in n.priority_rules:
@@ -69,7 +69,7 @@ def _priority_card(ctx: Ctx) -> None:
 def _rule(ctx: Ctx, base: pd.DataFrame, name: str) -> targets.Rule:
     kind = targets.FIELDS[name][1]
     r = targets.Rule(name)
-    with st.container(border=True):
+    with st.container(key=f"letter-rule-{name}"):  # 카드 안이라 테두리 대신 구분선(ui.css)
         left, right = st.columns([3, 1], vertical_alignment="bottom")
         with left:
             if kind == "choice":
@@ -394,7 +394,7 @@ def _saved_templates(method: str, cur: dict) -> None:
 
 def _keep_report_basis(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int,
                        chosen: pd.DataFrame, by: dict, ready: dict[str, str]) -> None:
-    """상급자 보고서 보기(app/report_view.py)가 쓸 자료: 지금 고른 대상과 문구."""
+    """보고서 만들기(app/report_view.py)가 쓸 자료: 지금 고른 대상과 문구."""
     failed = st.session_state["failed"].get(ctx.sigungu_cd, {})
     codes = sorted(set(targets.column(res.df, "bjdongCd")) - {""})
     names = [ctx.bjdong_names.get(c, c) for c in codes]
@@ -405,21 +405,29 @@ def _keep_report_basis(ctx: Ctx, res: RegionResult, filters: targets.Filters, fi
         templates=ready, notice=ctx.notice, ordinance=ctx.ordinance, notice_edited=ctx.notice_edited,
         test_mode=ctx.test_mode, dong_names=ctx.bjdong_names, failed_dongs=[ctx.bjdong_names.get(c, c) for c in failed],
     ))
-    st.caption("상급자 보고서는 위 '상급자 보고서' 버튼에서 만듭니다(지금 고른 대상과 문구 기준).")
+    st.caption("보고서는 단계 막대 오른쪽 '보고서 만들기'에서 지금 고른 대상과 문구로 만듭니다.")
+
+
+CARDS = ("보낼 건물", "보낼 방법", "문구", "내려받기")  # 안내문 화면의 단계 카드(앞 카드가 비면 뒤 카드는 제목만)
+
+
+def _later(after: int) -> None:
+    for i in range(after + 1, len(CARDS)):
+        ui.card(f"letters{i}", CARDS[i], state="off")
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
     st.caption(
-        "발송용 CSV 파일을 만듭니다. 실제 발송은 하지 않습니다. "
-        "전화번호·이메일 주소는 이 시스템에 없어, 파일의 빈칸에 내부 자료를 연결해 쓰세요."
+        "발송용 CSV 파일을 만들고, 실제 발송은 하지 않습니다. "
+        "전화번호·이메일 주소는 이 시스템에 없으니 파일의 빈칸에 내부 자료를 연결해 쓰세요."
     )
     if res is None or res.df.empty:
-        st.info("'2 후보 목록·지도' 단계에서 먼저 '조회·판정'을 누르세요.")
+        st.info("'2 후보 건물' 단계에서 먼저 '건축물대장 조회'를 누르세요.")
         return
     closed = letters.closed_line(ctx.notice, ctx.eval_date)
     if closed:
         st.warning(
-            f"접수가 마감된 공고입니다(마감 {ctx.notice.apply_end}). 안내문은 만들 수 있으며, "
+            f"접수가 마감된 공고입니다(마감 {ctx.notice.apply_end}). 안내문은 만들 수 있고, "
             "안내문마다 맨 위에 마감된 공고라고 적습니다."
         )
     if ctx.notice is None:
@@ -427,87 +435,92 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     if ctx.test_mode:
         st.warning("시험용(다른 지역 공고) 결과입니다. 실제 발송용으로 쓰지 마세요.")
 
-    st.markdown("##### 1. 대상 좁히기")
-    close_on_pick.render()
-    _priority_card(ctx)
-    filters = _filters(ctx, res.df)
-    rows = targets.apply(res.df, filters)
-    sendable = int(res.df["status"].isin(targets.SENDABLE).sum())
-    st.markdown(f"조회 **{len(res.df):,}** → 안내 가능 **{sendable:,}** → 조건 적용 **{len(rows):,}**건")
+    with ui.card("letters0", CARDS[0]):
+        close_on_pick.render()
+        _priority_card(ctx)
+        filters = _filters(ctx, res.df)
+        rows = targets.apply(res.df, filters)
+        sendable = int(res.df["status"].isin(targets.SENDABLE).sum())
+        st.markdown(f"조회 **{len(res.df):,}** → 안내 가능 **{sendable:,}** → 조건 적용 **{len(rows):,}**건")
+        if rows.empty:
+            st.info("조건에 맞는 건물이 없습니다. 판정 상태나 조건을 바꿔 보세요.")
     if rows.empty:
-        st.info("조건에 맞는 건물이 없습니다. 판정 상태나 조건을 바꿔 보세요.")
-        return
+        return _later(0)
 
-    st.markdown("##### 2. 발송 방법 고르기")
-    picked = _picker(rows)
-    chosen = picked[picked["_include"]]
-    by = {m: chosen[chosen["_method"] == m].drop(columns=["_include", "_method"]) for m in targets.METHOD_LABEL}
-    st.markdown(
-        f"선택 **{len(chosen):,}**건 · 문자 **{len(by[targets.SMS]):,}**건 · 이메일 **{len(by[targets.EMAIL]):,}**건"
-    )
-    if st.session_state.get("letter_list_label"):
-        st.caption(f"저장한 건물 목록 '{st.session_state['letter_list_label']}'을 불러왔습니다 · 목록 밖 건물은 빼 두었습니다.")
-    if account.is_member() and not chosen.empty:
-        _save_list(ctx, chosen)
-    if chosen.empty:
-        st.info("발송할 건물을 하나 이상 고르세요.")
-        return
-    dup = int(targets.column(chosen, "platPlc").duplicated().sum())
-    if dup:
-        st.warning(f"같은 지번주소가 겹치는 건물이 {dup}건 있습니다. 같은 사람에게 두 번 보내지 않는지 확인하세요.")
-
-    st.markdown("##### 3. 문구 확인")
-    ready: dict[str, str] = {}
-    for method, label in targets.METHOD_LABEL.items():
-        group = by[method]
-        if group.empty:
-            continue
-        with st.container(border=True):
-            st.markdown(f"**{label} 안내문**")
-            template = _editor(ctx, method, group.iloc[0].to_dict())
-            if template is None:
-                st.caption("위 문제를 고치면 미리보기와 내려받기가 열립니다.")
-                continue
-            ready[method] = template
-            i = 0
-            if len(group) > 1:
-                i = st.number_input(
-                    f"미리 볼 건물 순번(1~{len(group):,})", 1, len(group), 1, key=f"preview-{method}-{len(group)}"
-                ) - 1
-            preview = targets.sendable_body(template, group.iloc[int(i)].to_dict(), ctx.notice, ctx.eval_date)
-            st.caption("1건 미리보기")
-            st.text(preview)
-            if method == targets.SMS:
-                bodies = [
-                    targets.sendable_body(template, r, ctx.notice, ctx.eval_date) for r in group.to_dict("records")
-                ]
-                long = sum(letters.sms_kind(b) == "LMS" for b in bodies)
-                st.caption(f"이 문자는 {letters.sms_bytes(preview):,}바이트 · {len(bodies):,}건 중 장문(LMS) {long:,}건")
-            if letters.MISSING in preview:
-                st.warning(f"'{letters.MISSING}' 항목이 있습니다. 공고 조건을 확인해 채운 뒤 보내세요.")
-
-    if not ready:
-        return
-    st.markdown("##### 4. 내려받기")
-    # 선택·문구가 바뀌면 다시 확인받는다
-    seen = "|".join(f"{m}:{t}:{','.join(targets.column(by[m], targets.PK))}" for m, t in ready.items())
-    ok = st.checkbox(
-        "대상과 문구를 확인했습니다. (파일에는 '발송 전 담당자 검토' 문구가 들어가지 않습니다)",
-        key=f"letter-ok-{hashlib.md5(seen.encode()).hexdigest()[:10]}",
-    )
-    notice, today = ctx.notice, ctx.eval_date
-    tag = "_마감공고" if closed else ""
-    cols = st.columns(len(ready))
-    for col, (method, template) in zip(cols, ready.items()):
-        label, group = targets.METHOD_LABEL[method], by[method]
-        # 파일은 버튼을 누를 때만 만든다. 디스크에는 쓰지 않는다.
-        col.download_button(
-            f"{label}용 CSV ({len(group):,}건)",
-            lambda g=group, t=template, m=method: targets.send_csv(g, t, notice, today, m),
-            file_name=f"{ctx.sigungu_name}_{today.strftime('%Y%m%d')}_{label}안내{tag}.csv",
-            mime="text/csv",
-            on_click="ignore",
-            disabled=not ok,
-            key=f"download-{method}",
+    with ui.card("letters1", CARDS[1]):
+        picked = _picker(rows)
+        chosen = picked[picked["_include"]]
+        by = {m: chosen[chosen["_method"] == m].drop(columns=["_include", "_method"]) for m in targets.METHOD_LABEL}
+        st.markdown(
+            f"선택 **{len(chosen):,}**건 · 문자 **{len(by[targets.SMS]):,}**건 · 이메일 **{len(by[targets.EMAIL]):,}**건"
         )
-    _keep_report_basis(ctx, res, filters, len(rows), chosen.drop(columns=["_include", "_method"]), by, ready)
+        if st.session_state.get("letter_list_label"):
+            st.caption(f"저장한 건물 목록 '{st.session_state['letter_list_label']}'을 불러왔고, 목록 밖 건물은 빼 두었습니다.")
+        if account.is_member() and not chosen.empty:
+            _save_list(ctx, chosen)
+        if chosen.empty:
+            st.info("발송할 건물을 하나 이상 고르세요.")
+        else:
+            dup = int(targets.column(chosen, "platPlc").duplicated().sum())
+            if dup:
+                st.warning(f"같은 지번주소가 겹치는 건물이 {dup}건 있습니다. 같은 사람에게 두 번 보내지 않는지 확인하세요.")
+    if chosen.empty:
+        return _later(1)
+
+    ready: dict[str, str] = {}
+    with ui.card("letters2", CARDS[2]):
+        for method, label in targets.METHOD_LABEL.items():
+            group = by[method]
+            if group.empty:
+                continue
+            with st.container(key=f"letter-tpl-{method}"):  # 카드 안이라 테두리 없이 구분선만
+                st.markdown(f"**{label} 안내문**")
+                template = _editor(ctx, method, group.iloc[0].to_dict())
+                if template is None:
+                    st.caption("위 문제를 고치면 미리보기와 내려받기가 열립니다.")
+                    continue
+                ready[method] = template
+                i = 0
+                if len(group) > 1:
+                    i = st.number_input(
+                        f"미리 볼 건물 순번(1~{len(group):,})", 1, len(group), 1, key=f"preview-{method}-{len(group)}"
+                    ) - 1
+                preview = targets.sendable_body(template, group.iloc[int(i)].to_dict(), ctx.notice, ctx.eval_date)
+                st.caption("1건 미리보기")
+                st.text(preview)
+                if method == targets.SMS:
+                    bodies = [
+                        targets.sendable_body(template, r, ctx.notice, ctx.eval_date) for r in group.to_dict("records")
+                    ]
+                    long = sum(letters.sms_kind(b) == "LMS" for b in bodies)
+                    st.caption(f"이 문자는 {letters.sms_bytes(preview):,}바이트이고, {len(bodies):,}건 중 장문(LMS)은 {long:,}건입니다.")
+                if letters.MISSING in preview:
+                    st.warning(f"'{letters.MISSING}' 항목이 있습니다. 공고 조건을 확인해 채운 뒤 보내세요.")
+    if not ready:
+        return _later(2)
+
+    with ui.card("letters3", CARDS[3]):
+        # 선택·문구가 바뀌면 다시 확인받는다
+        seen = "|".join(f"{m}:{t}:{','.join(targets.column(by[m], targets.PK))}" for m, t in ready.items())
+        ok = st.checkbox(
+            "대상과 문구를 확인했습니다. 파일에는 '발송 전 담당자 검토' 문구가 들어가지 않습니다.",
+            key=f"letter-ok-{hashlib.md5(seen.encode()).hexdigest()[:10]}",
+        )
+        notice, today = ctx.notice, ctx.eval_date
+        tag = "_마감공고" if closed else ""
+        row = st.container(horizontal=True)
+        for method, template in ready.items():
+            label, group = targets.METHOD_LABEL[method], by[method]
+            # 파일은 버튼을 누를 때만 만든다. 디스크에는 쓰지 않는다.
+            row.download_button(
+                f"{label}용 CSV ({len(group):,}건)",
+                lambda g=group, t=template, m=method: targets.send_csv(g, t, notice, today, m),
+                file_name=f"{ctx.sigungu_name}_{today.strftime('%Y%m%d')}_{label}안내{tag}.csv",
+                mime="text/csv",
+                on_click="ignore",
+                disabled=not ok,
+                type="primary",
+                icon=":material/download:",
+                key=f"download-{method}",
+            )
+        _keep_report_basis(ctx, res, filters, len(rows), chosen.drop(columns=["_include", "_method"]), by, ready)

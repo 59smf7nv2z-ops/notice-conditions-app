@@ -138,7 +138,7 @@ def editor(draft: dict) -> None:
     if state == "OPEN":
         st.success(msg)
     else:
-        st.warning(("⚠️ 접수기간 확인 불가 · " if state == "UNKNOWN" else "⚠️ 사업기간 아님 · ") + msg)
+        st.warning(("접수 기간을 확인하지 못했습니다. " if state == "UNKNOWN" else "지금은 사업 기간이 아닙니다. ") + msg)
     if draft.get("sources"):
         st.markdown("**합친 글(인터넷 주소)**  \n" + "  \n".join(f"[출처 {i}] {kind} · [{title}]({url})" for i, title, url, kind in draft["sources"]))
     elif n.source_url:
@@ -269,5 +269,5 @@ def editor(draft: dict) -> None:
             "저장한 공고 조건 내려받기(JSON)", final.model_dump_json(indent=2).encode("utf-8"),
             file_name=f"{final.notice_id}.json", mime="application/json",
         )
-        st.caption("저장한 공고는 처음 화면 '저장한 내역'에서 다시 불러오고 고칠 수 있습니다." if account.is_member()
+        st.caption("저장한 공고는 첫 화면 아래 '저장된 이전 작업'에서 다시 불러오고 고칠 수 있습니다." if account.is_member()
                    else "게스트가 저장한 공고는 이 창에서만 쓰입니다. 계속 쓰려면 위 JSON을 내려받아 두세요.")

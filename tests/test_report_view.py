@@ -1,4 +1,4 @@
-"""상급자 보고서 보기(app/report_view.py): 단계 밖 별도 보기, 기본 보고서(LLM 없음), 틀로 만들기(mock LLM), 회원 틀 저장."""
+"""보고서 만들기(app/report_view.py): 단계 밖 별도 보기, 기본 보고서(LLM 없음), 틀로 만들기(mock LLM), 회원 틀 저장."""
 
 from core.store import saved
 from tests.test_app_smoke import fakes, member, open_work, run_query  # noqa: F401 - fixture
@@ -16,7 +16,7 @@ def test_report_view_is_outside_steps(fakes):  # noqa: F811
     at.button(key="step-3").click().run()
     assert not any("5. 상급자 보고서" in m.value for m in at.markdown)  # ③에서 빠졌다
     open_report(at)
-    assert any("상급자 보고서" in h.value for h in at.subheader)
+    assert any(h.value == "보고서 만들기" for h in at.subheader)
     assert not any(b.key and b.key.endswith("-cur") for b in at.button)  # 단계 표시줄에 지금 단계 강조 없음
     at.button(key="report-back").click().run()
     assert at.session_state["screen"] == "letters" and not at.exception
