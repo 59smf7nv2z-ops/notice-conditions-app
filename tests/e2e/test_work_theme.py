@@ -62,7 +62,15 @@ def test_inputs_and_uploader_follow_the_theme(app_server, page: Page):
     page.keyboard.press("Escape")
     route(page, "사업 공고 직접 업로드")
     expect(page.locator('[data-testid="stFileUploaderDropzone"] button').first).to_be_visible(timeout=WAIT)
-    label = page.locator('[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p').first
-    assert label.evaluate("p => getComputedStyle(p).fontSize") == "0px"  # 영어 'Upload'는 보이지 않고
-    assert label.evaluate("p => getComputedStyle(p, '::after').content") == '"파일 고르기"'  # 한글 이름이 대신 보인다
+    zone = page.locator('[data-testid="stFileUploaderDropzone"]').first
+    expect(zone.get_by_role("button", name="파일 고르기", exact=True)).to_be_visible(timeout=WAIT)  # 화면 글자와 낭독 이름이 같다(WCAG 2.5.3)
+    expect(zone.get_by_text("파일을 여기에 끌어다 놓으세요")).to_be_visible()
+    assert "Upload" not in zone.inner_text() and "Drag and drop" not in zone.inner_text()  # 접근성 트리에도 영어가 남지 않는다
     assert page.locator('[data-testid="stFileUploaderDropzone"] button').first.evaluate("b => getComputedStyle(b).backgroundColor") == WHITE
+
+
+def test_page_language_is_korean(app_server, page: Page):
+    """화면 낭독기가 한국어 규칙으로 읽도록 문서 언어는 ko(WCAG 3.1.1). 셸이 처음 그릴 때 정한다."""
+    url, _ = app_server
+    start_guest(page, url)
+    assert page.evaluate("document.documentElement.lang") == "ko"

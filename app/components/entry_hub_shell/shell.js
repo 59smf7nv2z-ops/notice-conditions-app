@@ -308,8 +308,40 @@ function mountOnce(root) {
   });
 }
 
+// 페이지 전체를 한국어로: 문서 언어(WCAG 3.1.1)와 Streamlit 파일 올리기의 영어 글자.
+// CSS로 가리면 낭독기에는 영어가 남는다(WCAG 2.5.3). 글자 노드 값을 바꾸고, Streamlit이 다시 그리면 다시 바꾼다.
+const KO_TEXT = [
+  ['[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p', '파일 고르기'],
+  ['[data-testid="stFileUploaderDropzoneInstructions"] span', '파일을 여기에 끌어다 놓으세요'],
+];
+
+function koreanize() {
+  for (const [sel, text] of KO_TEXT) {
+    document.querySelectorAll(sel).forEach((e) => {
+      const node = [...e.childNodes].find((c) => c.nodeType === Node.TEXT_NODE);  // React가 쥔 글자 노드는 그대로 두고 값만
+      if (node) { if (node.nodeValue !== text) node.nodeValue = text; } else if (!e.children.length && e.textContent !== text) e.textContent = text;
+    });
+  }
+  document.querySelectorAll('[data-testid="stFileUploaderDropzone"] button [data-testid="stIconMaterial"]')
+    .forEach((i) => i.setAttribute('aria-hidden', 'true'));  // 아이콘 이름 글자('upload')는 읽지 않는다
+}
+
+function pageKorean() {
+  document.documentElement.lang = 'ko';
+  if (window.__ehsKorean) return;
+  window.__ehsKorean = true;
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; koreanize(); });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  koreanize();
+}
+
 export default function (component) {
   const { data, parentElement, setTriggerValue } = component;
+  pageKorean();
   const root = parentElement.querySelector('.ehs');
   root._set = setTriggerValue;
   root._data = data;

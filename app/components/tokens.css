@@ -27,10 +27,12 @@
   --st-ok-soft: #e9f3ea;
   --st-check: #b45309;
   --st-check-soft: #fbf0e4;
+  --st-check-ink: #9a4708;  /* 배지 글자(13px): 핀 색은 st-check, 작은 글자는 대비 4.5:1 이상인 이 색 */
   --st-ord: #5b6b7f;
   --st-ord-soft: #eef1f5;
   --st-no: #6b7280;
   --st-no-soft: #f0f1f3;
+  --st-no-ink: #58616a;
 }
 @media (prefers-reduced-motion: reduce) {
   :root, .ehs { --morph: 0ms; --collapse: 0ms; }

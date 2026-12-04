@@ -19,10 +19,12 @@ colors:
   st-ok-soft: "#e9f3ea"
   st-check: "#b45309"
   st-check-soft: "#fbf0e4"
+  st-check-ink: "#9a4708"
   st-ord: "#5b6b7f"
   st-ord-soft: "#eef1f5"
   st-no: "#6b7280"
   st-no-soft: "#f0f1f3"
+  st-no-ink: "#58616a"
 typography:
   display:
     fontFamily: "Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, system-ui, sans-serif"
@@ -123,7 +125,7 @@ components:
     padding: "3px 12px 3px 10px"
   badge-check:
     backgroundColor: "{colors.st-check-soft}"
-    textColor: "{colors.st-check}"
+    textColor: "{colors.st-check-ink}"
     rounded: "{rounded.pill}"
     padding: "3px 12px 3px 10px"
   badge-ord:
@@ -133,7 +135,7 @@ components:
     padding: "3px 12px 3px 10px"
   badge-no:
     backgroundColor: "{colors.st-no-soft}"
-    textColor: "{colors.st-no}"
+    textColor: "{colors.st-no-ink}"
     rounded: "{rounded.pill}"
     padding: "3px 12px 3px 10px"
   input:
@@ -208,6 +210,7 @@ Streamlit 기본 대시보드처럼 모든 칸을 펼친 배치, 배너·슬로�
 - **확인 필요 주황** (`st-check` #b45309, soft #fbf0e4): NEEDS_CHECK. 경고 알림 바탕도 같은 짝.
 - **조례만 회청색** (`st-ord` #5b6b7f, soft #eef1f5): ORDINANCE_ONLY. 파랑 계열로 하면 주 동작 색과 겹쳐서 일부러 회청색을 쓴다.
 - **해당 없음 회색** (`st-no` #6b7280, soft #f0f1f3): NOT_ELIGIBLE.
+- **배지 글자:** 13px 배지 글자는 옅은 바탕 위 4.5:1을 넘어야 한다. `st-check`(4.47:1)·`st-no`(4.28:1)는 모자라서 배지 글자만 `st-check-ink` #9a4708(5.70:1)·`st-no-ink` #58616a를 쓴다. 지도 핀은 원래 색 그대로(`tests/test_theme.py`가 대비를 계산해 본다).
 
 ### Semantic
 - **경고 빨강** (`danger` #c2272d, soft #fdeeee): 오류 알림, 삭제 확정(키가 `danger-`로 시작하는 버튼과 셸 삭제 칩)에만. 눌린 상태 `#a51f25`는 토큰이 아닌 직접 값.
@@ -308,7 +311,7 @@ Streamlit 기본 대시보드처럼 모든 칸을 펼친 배치, 배너·슬로�
 - **Style:** 높이 44px, `line-strong` 테두리, 반경 10, 흰 바탕. 라벨은 위 15px/600. 글·숫자·날짜·선택·다중선택이 같은 모양.
 - **Focus:** 테두리 `accent` + 1px `accent` 링. 커서도 `accent`.
 - **다중선택 칩:** `accent-soft` 바탕 + `accent` 글자(채움 파랑은 주 버튼 하나뿐이라 옅게).
-- **파일 올리기:** 흰 바탕 + `line-strong` 점선 + 반경 14, 안내문을 한글('파일을 여기에 끌어다 놓으세요', '파일 고르기')로 바꿔 둔다.
+- **파일 올리기:** 흰 바탕 + `line-strong` 점선 + 반경 14, 안내문을 한글('파일을 여기에 끌어다 놓으세요', '파일 고르기')로 바꿔 둔다. CSS로 가리지 않고 셸 JS(`shell.js` koreanize)가 글자 노드 값을 바꿔 낭독기도 한글로 읽는다. 문서 언어도 셸이 `lang="ko"`로 정한다.
 
 ### Alerts
 옅은 바탕 + 30% 색 테두리 사방 + 잉크 글자. 정보 `accent-soft`, 경고 `st-check-soft`, 성공 `st-ok-soft`, 오류 `danger-soft`. 한쪽 막대 없음.

@@ -35,3 +35,20 @@ def test_status_colors_match_tokens_and_differ_from_action_blue():
     assert map_style.COLORS["CANDIDATE"] == token("st-ok")
     assert map_style.COLORS["NEEDS_CHECK"] == token("st-check")
     assert map_style.COLORS["ORDINANCE_ONLY"] == token("st-ord") != token("accent")
+
+
+def _contrast(a: str, b: str) -> float:
+    def lum(h: str) -> float:
+        c = [int(h.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_status_badge_text_meets_aa_contrast():
+    """상태 배지(13px 굵게)는 작은 글자: 글자색과 옅은 바탕의 대비가 4.5:1 이상(WCAG 1.4.3). 핀 색(st-*)은 그대로 둔다."""
+    ui = (ROOT / "app/ui.css").read_text(encoding="utf-8")
+    for cls, soft in (("ok", "st-ok-soft"), ("check", "st-check-soft"), ("ord", "st-ord-soft"), ("no", "st-no-soft")):
+        color = re.search(rf"\.st-badge\.{cls} \{{ color: var\(--([\w-]+)\)", ui).group(1)
+        assert _contrast(token(color), token(soft)) >= 4.5, (cls, color)
