@@ -187,3 +187,11 @@ def test_reviewed_notice_shows_its_conditions(fakes, monkeypatch):  # noqa: F811
     at.button(key="g-search").click().run()
     assert not at.exception and at.session_state["general.notice"]["notice"].notice_id == "gj"
     assert any("사용승인 후 40년 이상 · 연면적 200㎡ 미만 · 용도 주택" in m.value for m in at.markdown)
+
+
+def test_check_reason_codes_are_shown_in_plain_words():
+    """대조표 '사유' 칸에 엔진 코드(ORD_YEARS_YEARLY)가 아니라 쉬운 말이 보인다."""
+    from app.general import result
+
+    rows = result._checks([{"조건": "경과연수", "결과": "UNKNOWN", "사유": "ORD_YEARS_YEARLY"}])
+    assert rows[0]["사유"] == "조례가 점검 대상 경과연수를 매년 따로 정함" and rows[0]["결과"] == "확인 필요"

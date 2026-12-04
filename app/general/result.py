@@ -10,6 +10,7 @@ import streamlit as st
 from app import account, ui
 from app.shared import conditions_panel
 from core import general
+from core.evaluator import REASON_TEXT
 from core.conditions import NoticeConditions
 from core.store import saved
 
@@ -29,7 +30,8 @@ RESULT_TEXT = {"PASS": "충족", "FAIL": "미충족", "UNKNOWN": "확인 필요"
 
 
 def _checks(rows: list[dict]) -> list[dict]:
-    return [{k: (RESULT_TEXT.get(v, v) if k == "결과" else "" if v is None else v) for k, v in r.items()} for r in rows]
+    text = {"결과": RESULT_TEXT, "사유": REASON_TEXT}  # 엔진 코드 → 쉬운 말(표시만)
+    return [{k: (text[k].get(v, v) if k in text and v is not None else "" if v is None else v) for k, v in r.items()} for r in rows]
 
 
 def _building(b) -> None:
