@@ -74,7 +74,7 @@ def init() -> None:
 
 
 def clear() -> None:
-    for k in KEYS:
+    for k in (*KEYS, "w3-run"):  # w3-run: 마지막 조회 안내(tab_region.RUN). 데이터가 없는데 안내만 남지 않게 함께 지운다
         st.session_state.pop(k, None)
     init()
 

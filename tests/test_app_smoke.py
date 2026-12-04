@@ -263,6 +263,27 @@ def test_candidates_screen_does_not_draw_the_report_screen(fakes):
     assert at.button(key="report-back") and any(h.value == "보고서 만들기" for h in at.subheader)
 
 
+def _failing_fetch(monkeypatch):
+    def fetch_dong(sgg, bjd, **kw):
+        raise building_api.BuildingApiServerError("서버 점검 중")
+    monkeypatch.setattr(building_api, "fetch_dong", fetch_dong)
+
+
+def test_failed_query_notice_goes_away_with_the_data(fakes, monkeypatch):
+    """조회에 실패한 동의 안내('조회하지 못한 동')는 결과를 모두 지운 뒤에도 남아 있으면 안 된다."""
+    _failing_fetch(monkeypatch)
+    at = run_query(open_work())
+    assert any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
+    sgg = at.session_state["w3-run"]["sgg"]
+    at.session_state["failed"][sgg] = {}  # 지도에서 이 동을 다시 받아 성공하면 이렇게 비워진다
+    at.run()
+    assert not any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
+    at = run_query(open_work())
+    assert any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
+    next(b for b in at.button if b.label == "조회 결과 모두 지우기").click().run()
+    assert not any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
+
+
 def csvs(at):
     return [d for d in at.download_button if "용 CSV" in d.label]
 

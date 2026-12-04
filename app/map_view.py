@@ -278,7 +278,10 @@ def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
             fetch=lambda s, b: cache.fetch_dong_cached(s, b),  # 저장된 대장이면 API를 부르지 않는다
         )
         bar.empty()
-        st.session_state["queried"].setdefault(sgg, set()).update(b for b in todo if (sgg, b) in st.session_state["raw"])
+        got = [b for b in todo if (sgg, b) in st.session_state["raw"]]
+        st.session_state["queried"].setdefault(sgg, set()).update(got)
+        for b in got:  # 받았으면 앞서 실패로 남긴 표시를 지운다(위 조회 안내가 낡지 않게)
+            st.session_state["failed"].get(sgg, {}).pop(b, None)
         if r.failed_dongs:
             st.error("조회하지 못한 동이 있습니다: " + ", ".join(r.failed_dongs))
         else:

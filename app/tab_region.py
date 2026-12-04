@@ -199,7 +199,7 @@ def query_controls(ctx: Ctx) -> None:
     for b in queried:
         st.session_state["failed"][ctx.sigungu_cd].pop(b, None)
     st.session_state[RUN] = {"sgg": ctx.sigungu_cd, "calls": res.api_calls, "quota": res.quota_stopped, "toast": True,
-                             "failed": {ctx.bjdong_names.get(b, b): why for b, why in res.failed_dongs.items()}}
+                             "failed": {b: (ctx.bjdong_names.get(b, b), why) for b, why in res.failed_dongs.items()}}
     st.session_state[EDIT] = False
     st.rerun()
 
@@ -212,10 +212,10 @@ def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
             st.toast(f"건축물대장 조회 {last['calls']}회")
         if last["quota"]:
             st.error("건축물대장 하루 조회 허용량을 넘어 조회를 멈췄습니다. 받은 동까지만 판정했습니다. 나머지 동은 내일 다시 조회하세요.")
-        elif last["failed"]:
-            st.error(f"조회하지 못한 동이 있습니다: {', '.join(last['failed'])}. 잠시 뒤 다시 '건축물대장 조회'를 누르세요. 받은 동은 다시 조회하지 않습니다.")
+        elif still := {n: why for b, (n, why) in last["failed"].items() if b in st.session_state["failed"].get(ctx.sigungu_cd, {})}:  # 지금도 실패로 남은 동만
+            st.error(f"조회하지 못한 동이 있습니다: {', '.join(still)}. 잠시 뒤 다시 '건축물대장 조회'를 누르세요. 받은 동은 다시 조회하지 않습니다.")
             with st.expander("실패 사유"):
-                for name, why in last["failed"].items():
+                for name, why in still.items():
                     st.caption(f"{name}: {why}")
                 st.caption("공공데이터포털 건축물대장 서비스가 잠시 응답하지 않을 때가 있습니다.")
     queried: set = st.session_state["queried"].get(ctx.sigungu_cd, set())
