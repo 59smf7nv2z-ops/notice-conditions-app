@@ -98,7 +98,7 @@ def work() -> None:
             motion.region_heading(ctx.region_label, ctx.dong_label)
         if section == "letters":
             tab_letters.render(ctx, tab_region.current_view(ctx)[0])
-        else:
+        elif section == "report":
             report_view.render(ctx)
 
 

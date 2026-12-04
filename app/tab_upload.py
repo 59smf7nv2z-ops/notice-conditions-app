@@ -210,7 +210,7 @@ def editor(draft: dict) -> None:
         st.markdown("**원문 근거**")
         keys = [k for k in FIELD_LABELS if k in n.evidence]
         if keys:
-            k = wheel_picker.wheel_select(st, "항목", keys, format_func=FIELD_LABELS.get, key=f"ev-key-{draft.get('saved_id', 'new')}", rows=5)
+            k = wheel_picker.wheel_select(st, "항목", keys, format_func=FIELD_LABELS.get, key=f"evpick-{draft.get('saved_id', 'new')}", rows=5)
             st.markdown(f"“{n.evidence[k]}”")  # 원문 인용(카드 안에 상자를 겹치지 않는다)
         else:
             st.caption("원문 인용이 없습니다.")

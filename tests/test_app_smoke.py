@@ -255,6 +255,14 @@ def test_scope_card_folds_after_query(fakes):
     assert at.session_state["screen"] == "letters" and not at.exception
 
 
+def test_candidates_screen_does_not_draw_the_report_screen(fakes):
+    """후보 건물 화면 밑에 보고서 카드·'작업 화면으로'가 같이 그려지지 않는다. 보고서는 단계 밖에서 열 때만."""
+    at = run_query(open_work())
+    assert not any(b.key == "report-back" for b in at.button) and not any(h.value == "보고서 만들기" for h in at.subheader)
+    at.button(key="open-report").click().run()
+    assert at.button(key="report-back") and any(h.value == "보고서 만들기" for h in at.subheader)
+
+
 def csvs(at):
     return [d for d in at.download_button if "용 CSV" in d.label]
 
