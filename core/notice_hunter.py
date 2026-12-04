@@ -888,7 +888,7 @@ def search_after_closure(res: HuntResult, region: str, today: date, session: req
     try:
         candidates, calls = search_candidates(region, today, session, followup=True)
     except HunterError as exc:
-        res.followup_message = f"추가 모집 검색 실패: {exc}. 다시 검색해 주세요."
+        res.followup_message = f"추가 모집 검색에 실패했습니다: {exc}. 다시 찾아 주세요."
         return
     res.calls += calls
     if not calls:
@@ -926,7 +926,7 @@ def hunt(
         d = json.loads(hit[0])
         cands, calls, note, n_bojo, widened = [Candidate(**c) for c in d["cands"]], 0, "", d["bojo"], d.get("widened", False)
         skipped = d.get("portal_skipped", False)
-        saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 검색'을 누르세요."
+        saved = f" 저장된 검색 결과({hit[1][:10]} 검색)입니다. 새로 찾으려면 '다시 찾기'를 누르세요."
     else:
         token = _diags.set([])
         try:
@@ -974,7 +974,7 @@ def _search(region: str, today: date, session: requests.Session | None) -> tuple
         try:  # 포털 장애로 네이버 결과까지 잃지 않게 실패는 안내만
             bojo = bojo_candidates(region, today, session)
         except (HunterError, requests.RequestException) as e:
-            note += f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 검색'을 눌러 보세요. "
+            note += f"보조금통합포털 검색에 실패했습니다({e}). 잠시 뒤 '다시 찾기'를 눌러 보세요. "
     widened = False
     toks = ((regions.name_of(region) if re.fullmatch(r"\d{5}", region) else region) or "").split()
     if not cands and not bojo and not note and len(toks) > 1:
