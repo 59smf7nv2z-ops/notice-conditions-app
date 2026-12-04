@@ -74,6 +74,20 @@ def test_account_without_consent_must_agree_in_login_modal():
     assert ss(at, "_props")["stage"] == "C2" and accounts.missing_consents(a.id) == []
 
 
+def test_unfinished_consent_does_not_take_over_other_modals():
+    """동의 단계를 닫고 다른 모달(가입·로그인 실패)로 가면 그 모달의 오류가 나오고 동의 단계는 사라진다."""
+    with db.connect() as conn:
+        accounts._insert_account(conn, "admin1", "pw123456")
+    accounts.create_account("kim01", "pw123456", ALL)
+    at = send({"type": "login", "id": "admin1", "pw": "pw123456"})
+    assert ss(at, "_props")["consent"]
+    send({"type": "signup", "id": "kim01", "pw": "pw123456", "pw2": "pw123456", "agreed": list(terms.TERMS)}, at=at)
+    p = ss(at, "_props")
+    assert p["consent"] is None and p["error"]["modal"] == "signup"
+    send({"type": "login", "id": "admin1", "pw": "pw123456"}, {"type": "login", "id": "kim01", "pw": "wrong"}, at=at)
+    p = ss(at, "_props")
+    assert p["consent"] is None and p["error"]["modal"] == "login"
+
 def test_signup_password_mismatch_and_missing_terms_show_errors():
     at = send({"type": "signup", "id": "new01", "pw": "pw123456", "pw2": "pw654321", "agreed": list(terms.TERMS)})
     assert ss(at, "_props")["error"] == {"modal": "signup", "text": "비밀번호가 서로 다릅니다. 두 칸에 다시 입력해 주세요."}

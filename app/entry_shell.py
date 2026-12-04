@@ -185,6 +185,8 @@ def handle(ev) -> None:
     ss[SEQ] = ss.get(SEQ, 0) + 1
     for k in (ERROR, OPEN, FLASH):
         ss.pop(k, None)
+    if ev["type"] != "consent":  # 동의 단계를 닫고 다른 일을 하면 그 단계는 끝난 것(남으면 다른 모달을 동의 창으로 바꾼다)
+        ss.pop(account.PENDING_KEY, None)
     HANDLERS[ev["type"]](ev)
 
 

@@ -137,7 +137,7 @@ def metric(at: AppTest, label: str) -> str:
 
 
 def open_home(mode: str | None = "region") -> AppTest:
-    """실무용 처음 화면. mode: 셸 W0 모달에서 고른 카드('region' = W2-1, 'upload' = W1-1). None이면 고르기 전(셸 C2로 돌아간다)."""
+    """실무용 처음 화면. mode: 셸 W0 모달에서 고른 카드('region' = W2-1, 'upload' = W1-1). None이면 고른 적 없음(저장 작업에서 들어온 경우)."""
     at = new_app()
     at.session_state["home_mode"] = mode
     at.run()
@@ -146,14 +146,14 @@ def open_home(mode: str | None = "region") -> AppTest:
 
 
 def test_home_opens_the_card_picked_in_w0(fakes, wheels):
-    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만, 고르지 않았으면 셸 C2로."""
+    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만. 저장 작업을 열고 ①로 오면(고른 카드 없음) 지역 검색 칸."""
     at = open_home("region")
     assert any(h.value == "소규모 노후 건축물 검색" for h in at.subheader) and list(wheels.shown) == ["home-sido-wheel"]
     assert not at.get("file_uploader") and not any(b.key.startswith("home-pick-") for b in at.button)
     at = open_home("upload")
     assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader) and at.get("file_uploader")
     at = open_home(None)
-    assert at.session_state["shared.mode"] is None and fakes == []
+    assert at.session_state["shared.mode"] == "work" and any(h.value == "소규모 노후 건축물 검색" for h in at.subheader)
 
 
 def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):

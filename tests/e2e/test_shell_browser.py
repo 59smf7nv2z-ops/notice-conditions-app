@@ -169,3 +169,30 @@ def test_signup_password_mismatch_is_caught_before_sending(app_server, page: Pag
     expect(m.locator("input[name=pw2]")).to_have_value("")
     expect(m.locator("input[name=pw2]")).to_be_focused()  # 다시 입력할 칸으로
     expect(m.locator("input[name=pw]")).to_have_value("pw123456")
+
+
+def test_double_click_sends_one_event(app_server, page: Page):
+    url, _ = app_server
+    page.goto(url)
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    root = page.locator(".ehs")
+    before = root.evaluate("r => r._seq")
+    modal(page).get_by_role("button", name="게스트로 진행").dblclick()
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    page.wait_for_timeout(1500)  # 두 번째 이벤트가 있었다면 한 번 더 그려질 시간
+    assert root.evaluate("r => r._seq") == before + 1
+
+
+def test_phone_width_fits_c1_and_signup_modal(app_server, page: Page):
+    url, _ = app_server
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(url)
+    c1 = page.locator(".ehs .c1")
+    expect(c1).to_be_visible(timeout=WAIT)
+    login_btn, signup_btn = c1.get_by_role("button", name="로그인"), c1.get_by_role("button", name="계정 등록")
+    assert signup_btn.bounding_box()["y"] > login_btn.bounding_box()["y"]  # 2열 → 1열
+    click(signup_btn)
+    page.wait_for_timeout(400)
+    box = modal(page).bounding_box()
+    assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= 375 and box["y"] + box["height"] <= 667
+    expect(modal(page).get_by_role("button", name="계정 등록")).to_be_in_viewport()  # 제출 버튼은 늘 보인다
